@@ -1,0 +1,54 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: os-service
+  namespace: os
+  annotations:
+    alb.ingress.kubernetes.io/group.name: "g52-${ENVIRONMENT}"
+    alb.ingress.kubernetes.io/group.order: "30"
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/subnets: "${LB_SUBNETS}"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+    alb.ingress.kubernetes.io/tags: "environment=${ENVIRONMENT},sigla=g52,project=tech-challenge"
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /clientes
+            pathType: Prefix
+            backend:
+              service:
+                name: os-service
+                port:
+                  number: 8080
+          - path: /veiculos
+            pathType: Prefix
+            backend:
+              service:
+                name: os-service
+                port:
+                  number: 8080
+          - path: /marcas
+            pathType: Prefix
+            backend:
+              service:
+                name: os-service
+                port:
+                  number: 8080
+          - path: /ordensDeServico
+            pathType: Prefix
+            backend:
+              service:
+                name: os-service
+                port:
+                  number: 8080
+          - path: /os
+            pathType: Prefix
+            backend:
+              service:
+                name: os-service
+                port:
+                  number: 8080
