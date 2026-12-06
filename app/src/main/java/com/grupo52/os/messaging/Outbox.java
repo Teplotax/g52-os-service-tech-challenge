@@ -1,0 +1,41 @@
+package com.grupo52.os.messaging;
+
+import com.grupo52.os.gateway.database.model.OutboxDatabase;
+import com.grupo52.os.gateway.database.repository.OutboxRepository;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.MDC;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+// grava junto com a transação de quem chamou; o OutboxPublisher manda depois
+@Component
+@RequiredArgsConstructor
+public class Outbox {
+
+    private final OutboxRepository repository;
+    private final ObjectMapper mapper;
+    private final Clock clock;
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registrar(Destino destino, String tipo, Long osId, Object payload) {
+        UUID id = UUID.randomUUID();
+        String correlationId = MDC.get("correlationId");
+        Envelope envelope = new Envelope(id, tipo, null, osId, correlationId, clock.instant(), Envelope.PRODUCER, payload);
+        LocalDateTime agora = LocalDateTime.now(clock);
+        repository.save(OutboxDatabase.builder()
+                .id(id)
+                .destino(destino.chave())
+                .tipo(tipo)
+                .correlationId(correlationId)
+                .corpo(mapper.writeValueAsString(envelope))
+                .criadoEm(agora)
+                .proximaTentativa(agora)
+                .build());
+    }
+}
