@@ -15,6 +15,28 @@ A arquitetura completa, a saga e o contrato das mensagens estão em [`g52-app-te
 | Kubernetes | Namespace `os` no cluster `eks-tech-challenge-<ambiente>`, exposto pelo ALB compartilhado (`group.order` 30) |
 | Rotas no ALB | `/clientes`, `/veiculos`, `/marcas` e `/ordensDeServico`, além de `/os/info` |
 
+## Rotas
+
+Todas exigem o JWT da Lambda de autenticação. O token de cliente (CPF) só acessa as rotas marcadas, e só com os próprios dados; um registro de outro cliente responde 404.
+
+| Rota | Cliente |
+|---|---|
+| `POST, GET /clientes`, `GET, PUT, DELETE /clientes/{id}`, `GET /clientes/{id}/veiculos` | |
+| `GET /clientes/documento/{documento}` e `/clientes/documento/{documento}/veiculos` | Sim |
+| `POST, GET /veiculos`, `GET, PUT, DELETE /veiculos/{id}`, `GET /veiculos/placa/{placa}` | |
+| `GET /marcas` e `GET /marcas/{id}/modelos` | |
+| `POST /ordensDeServico` | |
+| `GET /ordensDeServico` (filtros `placa`, `documentoCliente`, `status`, `complexidade`, `dataInicio`, `dataFim`) e `GET /ordensDeServico/{id}` | Sim |
+| `POST /ordensDeServico/{id}/cancelar` e `POST /ordensDeServico/{id}/entregar` | |
+
+A OS nasce `RECEBIDA`. Os passos seguintes (diagnóstico, orçamento, pagamento e execução) chegam pela saga.
+
+## Banco e mensagens
+
+- Schema `os` no RDS, criado pelo Flyway (`app/src/main/resources/db/migration`). O seed traz as marcas, os modelos e os clientes de exemplo da Fase 3.
+- Toda criação, alteração ou remoção de cliente grava `ClienteAtualizado` ou `ClienteRemovido` na tabela `outbox`, na mesma transação. O `OutboxPublisher` envia para a fila `g52-auth-clientes-<ambiente>` e, se falhar, tenta de novo com espera dobrada até 5 minutos. A troca de documento publica a remoção do antigo antes da atualização.
+- O envelope e o catálogo de mensagens estão em `mensagens.md`, na documentação de arquitetura.
+
 ## Estrutura
 
 | Pasta | Conteúdo |
@@ -38,7 +60,7 @@ Fluxo de branches igual ao dos outros repositórios do grupo: `feature/**`, `dev
 O deploy (`deploy.yml`) roda nesta ordem:
 
 1. Testes com JaCoCo. O build falha com menos de 80% de cobertura de linhas ou de branches.
-2. Análise no SonarCloud, com espera pelo quality gate.
+2. Análise no SonarCloud, com espera pelo quality gate (só na `main`, limite do plano gratuito).
 3. Terraform do serviço.
 4. Imagem no ECR, com a tag do commit.
 5. Manifestos no EKS, com rollout e um teste em `/os/info` pelo ALB.
@@ -58,10 +80,17 @@ Com `destroy: true` no `.pipes.yml`, o mesmo fluxo remove os manifestos e depois
 ```bash
 cd app
 ./mvnw verify
-./mvnw spring-boot:run
 ```
 
-O relatório de cobertura fica em `app/target/site/jacoco/index.html`. A aplicação sobe na porta 8080, e `GET /os/info` devolve o nome do serviço e o ambiente.
+Os testes usam H2 em modo PostgreSQL com as mesmas migrations, sem Docker. O relatório de cobertura fica em `app/target/site/jacoco/index.html`.
+
+Para subir a aplicação é preciso um PostgreSQL (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`). Sem a Lambda e sem o SQS:
+
+```bash
+AUTH_ENABLED=false OUTBOX_PUBLICAR=false ./mvnw spring-boot:run
+```
+
+A aplicação sobe na porta 8080, e `GET /os/info` devolve o nome do serviço e o ambiente.
 
 ## Repositórios do projeto
 

@@ -1,6 +1,21 @@
 spring:
   application:
     name: os-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:techchallenge}
+    username: ${DB_USERNAME:techchallenge}
+    password: ${DB_PASSWORD:techchallenge}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: os
+  # schema próprio no rds da fase 3, as tabelas antigas ficam no public até a h11
+  flyway:
+    schemas: os
+    default-schema: os
 
 server:
   port: ${SERVER_PORT:8080}
@@ -18,3 +33,21 @@ management:
 
 app:
   ambiente: ${ENVIRONMENT:local}
+  security:
+    enabled: ${AUTH_ENABLED:true}
+    jwt:
+      jwk-set-uri: ${JWT_JWK_SET_URI:}
+      issuer: ${JWT_ISSUER:g52-lambda-auth}
+      audience: ${JWT_AUDIENCE:tech-challenge-api}
+  aws:
+    region: ${AWS_REGION:us-east-1}
+  outbox:
+    publicar: ${OUTBOX_PUBLICAR:true}
+    intervalo-ms: 1000
+    lote: 10
+  # nomes das filas vêm do configmap gerado pelo terraform
+  filas:
+    entrada: ${SQS_FILA_ENTRADA:}
+    auth: ${SQS_FILA_AUTH:}
+    billing: ${SQS_FILA_BILLING:}
+    execution: ${SQS_FILA_EXECUTION:}
