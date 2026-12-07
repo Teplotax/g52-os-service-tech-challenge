@@ -1,0 +1,15 @@
+package com.grupo52.os.domain.enums;
+
+public enum Status {
+    RECEBIDA,
+    EM_DIAGNOSTICO,
+    AGUARDANDO_APROVACAO,
+    AGUARDANDO_AQUISICAO,
+    AGUARDANDO_PAGAMENTO,
+    APROVADA,
+    EM_EXECUCAO,
+    FINALIZADA,
+    ENTREGUE,
+    CANCELADA,
+    DEVOLVIDO
+}
