@@ -18,6 +18,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -63,9 +64,12 @@ public class OrdemController {
         return SagaResponse.of(sagaUseCase.buscar(osId));
     }
 
+    // 202 enquanto a saga desfaz os passos; a OS fica CANCELADA no fim
     @PostMapping("/{osId}/cancelar")
-    public OrdemResponse cancelar(@PathVariable Long osId) throws GatewayException, ValidationException {
-        return OrdemResponse.detalhe(useCase.cancelar(osId));
+    public ResponseEntity<OrdemResponse> cancelar(@PathVariable Long osId) throws GatewayException, ValidationException {
+        Ordem os = useCase.cancelar(osId);
+        return ResponseEntity.status(os.getStatus() == Status.CANCELADA ? HttpStatus.OK : HttpStatus.ACCEPTED)
+                .body(OrdemResponse.detalhe(os));
     }
 
     @PostMapping("/{osId}/entregar")

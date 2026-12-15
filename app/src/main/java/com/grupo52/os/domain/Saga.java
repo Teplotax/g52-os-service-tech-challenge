@@ -37,7 +37,29 @@ public class Saga {
             entry("ExecucaoEnfileirada", Set.of(LIBERACAO)),
             entry("ExecucaoIniciada", Set.of(LIBERACAO, INICIO_EXECUCAO)),
             entry("ExecucaoFinalizada", Set.of(INICIO_EXECUCAO, EXECUCAO)),
-            entry("NotaFiscalEmitida", Set.of(FIM))
+            entry("NotaFiscalEmitida", Set.of(FIM)),
+            // falhas: iniciam a compensação
+            entry("OrcamentoRecusado", Set.of(GERAR_ORCAMENTO, APROVACAO)),
+            entry("AquisicaoRecusada", Set.of(RESERVA, AQUISICAO)),
+            entry("CobrancaFalhou", Set.of(COBRANCA)),
+            entry("PagamentoRecusado", Set.of(COBRANCA, PAGAMENTO))
+    );
+
+    public static final String ENCERRAR_DIAGNOSTICO = "EncerrarDiagnostico";
+    public static final String CANCELAR_ORCAMENTO = "CancelarOrcamento";
+    public static final String LIBERAR_RESERVAS = "LiberarReservas";
+    public static final String CANCELAR_COBRANCA = "CancelarCobranca";
+    public static final String ESTORNAR_PAGAMENTO = "EstornarPagamento";
+    public static final String CANCELAR_EXECUCAO = "CancelarExecucao";
+
+    // respostas que confirmam cada compensação; CancelarCobranca vira estorno se o pagamento entrou antes
+    private static final Map<String, Set<String>> CONFIRMACOES = Map.of(
+            ENCERRAR_DIAGNOSTICO, Set.of("DiagnosticoEncerrado"),
+            CANCELAR_ORCAMENTO, Set.of("OrcamentoCancelado"),
+            LIBERAR_RESERVAS, Set.of("ReservasLiberadas"),
+            CANCELAR_COBRANCA, Set.of("CobrancaCancelada", "PagamentoEstornado"),
+            ESTORNAR_PAGAMENTO, Set.of("PagamentoEstornado"),
+            CANCELAR_EXECUCAO, Set.of("ExecucaoCancelada")
     );
 
     private UUID id;
@@ -46,6 +68,7 @@ public class Saga {
     private PassoSaga passoAtual;
     private LocalDateTime prazo;
     private String compensacoesPendentes;
+    private String motivo;
     private String correlationId;
     private LocalDateTime criadoEm;
     private LocalDateTime atualizadoEm;
@@ -87,5 +110,42 @@ public class Saga {
     public void concluir(LocalDateTime agora) {
         estado = EstadoSaga.CONCLUIDA;
         avancar(FIM, agora);
+    }
+
+    // o que desfazer, em ordem inversa, conforme o último comando enviado (docs/arquitetura/saga.md)
+    public List<String> compensacoes() {
+        return switch (passoAtual) {
+            case INICIAR_DIAGNOSTICO, DIAGNOSTICO -> List.of(ENCERRAR_DIAGNOSTICO);
+            case GERAR_ORCAMENTO, APROVACAO -> List.of(CANCELAR_ORCAMENTO, ENCERRAR_DIAGNOSTICO);
+            case RESERVA, AQUISICAO -> List.of(LIBERAR_RESERVAS, CANCELAR_ORCAMENTO, ENCERRAR_DIAGNOSTICO);
+            case COBRANCA, PAGAMENTO -> List.of(CANCELAR_COBRANCA, LIBERAR_RESERVAS, CANCELAR_ORCAMENTO, ENCERRAR_DIAGNOSTICO);
+            // depois do pagamento a execução cancelada já encerra o diagnóstico
+            case LIBERACAO, INICIO_EXECUCAO, EXECUCAO -> List.of(CANCELAR_EXECUCAO, ESTORNAR_PAGAMENTO, LIBERAR_RESERVAS, CANCELAR_ORCAMENTO);
+            case FIM -> List.of();
+        };
+    }
+
+    public void compensar(List<String> lista, String motivo, LocalDateTime agora) {
+        estado = EstadoSaga.COMPENSANDO;
+        compensacoesPendentes = String.join(",", lista);
+        this.motivo = motivo;
+        atualizadoEm = agora;
+    }
+
+    public String compensacaoAtual() {
+        return compensacoesPendentes == null || compensacoesPendentes.isBlank() ? null : compensacoesPendentes.split(",")[0];
+    }
+
+    public boolean confirma(String tipo) {
+        String atual = compensacaoAtual();
+        return estado == EstadoSaga.COMPENSANDO && atual != null && CONFIRMACOES.get(atual).contains(tipo);
+    }
+
+    // tira a compensação confirmada da fila; sem mais nenhuma, a saga fica COMPENSADA
+    public void confirmarCompensacao(LocalDateTime agora) {
+        int virgula = compensacoesPendentes.indexOf(',');
+        compensacoesPendentes = virgula < 0 ? null : compensacoesPendentes.substring(virgula + 1);
+        if (compensacoesPendentes == null) estado = EstadoSaga.COMPENSADA;
+        atualizadoEm = agora;
     }
 }

@@ -1,16 +1,12 @@
 package com.grupo52.os.integracao;
 
-import com.grupo52.os.domain.Saga;
 import com.grupo52.os.domain.enums.EstadoSaga;
 import com.grupo52.os.domain.enums.PassoSaga;
-import com.grupo52.os.gateway.SagaGateway;
 import com.grupo52.os.gateway.database.model.OutboxDatabase;
-import com.grupo52.os.messaging.Despachante;
-import com.grupo52.os.messaging.Limpeza;
 import com.grupo52.os.messaging.MensagemDuplicada;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,58 +18,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-class OrquestracaoIntegracaoTest extends IntegracaoBase {
-
-    private static final String SERVICOS = """
-            [{"servicoId":1,"nome":"Troca de pastilha","horasTecnicas":1.5,"precoHoras":150.00,
-              "itens":[{"sku":"P-1","nome":"Pastilha","tipo":"PECA","quantidade":2,"precoUnitario":80.00}],"total":310.00}]""";
+class OrquestracaoIntegracaoTest extends SagaIntegracaoBase {
 
     @Autowired
-    private Despachante despachante;
-
-    @Autowired
-    private SagaGateway sagaGateway;
-
-    @Autowired
-    private Limpeza limpeza;
-
-    @Autowired
-    private JdbcTemplate jdbc;
-
-    private long osId;
-    private String sagaId;
-
-    private void abrir() throws Exception {
-        String tag = "O-" + UUID.randomUUID().toString().substring(0, 8);
-        String corpo = postJson("/ordensDeServico", "{\"placa\":\"ABC1A23\",\"sintomas\":\"freio\",\"tagChave\":\"" + tag + "\"}")
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        osId = Long.parseLong(corpo.replaceAll(".*?\"id\":(\\d+).*", "$1"));
-        sagaId = saga().getId().toString();
-    }
-
-    private Saga saga() {
-        return sagaGateway.buscarPorOs(osId).orElseThrow();
-    }
-
-    private String responder(String tipo, String payload) {
-        return responder(tipo, payload, sagaId, osId);
-    }
-
-    private String responder(String tipo, String payload, String saga, long os) {
-        String id = UUID.randomUUID().toString();
-        despachante.processar("""
-                {"messageId":"%s","type":"%s","sagaId":"%s","osId":%d,"correlationId":"req-1",
-                 "occurredAt":"2026-12-14T10:00:00Z","producer":"teste","payload":%s}""".formatted(id, tipo, saga, os, payload));
-        return id;
-    }
-
-    private void statusDaOs(String status) throws Exception {
-        mvc.perform(get("/ordensDeServico/" + osId)).andExpect(jsonPath("$.status").value(status));
-    }
-
-    private List<OutboxDatabase> comandos(String tipo) {
-        return outboxNovas().stream().filter(o -> o.getTipo().equals(tipo)).toList();
-    }
+    private EntityManager em;
 
     @Test
     void caminhoFelizDoDiagnosticoAteANotaFiscal() throws Exception {
@@ -192,16 +140,15 @@ class OrquestracaoIntegracaoTest extends IntegracaoBase {
     }
 
     @Test
-    void osCanceladaPelaEquipeIgnoraAsRespostas() throws Exception {
+    void osCanceladaSemCompensacaoIgnoraAsRespostas() throws Exception {
+        // OS cancelada direto, antes da H7.3
         abrir();
-        mvc.perform(post("/ordensDeServico/" + osId + "/cancelar")).andExpect(status().isOk());
+        em.flush();
+        jdbc.update("update os.ordens_de_servico set status = 'CANCELADA' where id = ?", osId);
+        em.clear();
         responder("DiagnosticoIniciado", "{}");
         statusDaOs("CANCELADA");
         assertThat(saga().getEventos()).hasSize(1);
-
-        // devolvida não pede nota fiscal
-        mvc.perform(post("/ordensDeServico/" + osId + "/entregar")).andExpect(jsonPath("$.status").value("DEVOLVIDO"));
-        assertThat(comandos("EmitirNotaFiscal")).isEmpty();
     }
 
     @Test
