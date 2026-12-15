@@ -37,6 +37,9 @@ A OS nasce `RECEBIDA` e abre a saga, que pede o diagnóstico ao Execution Servic
 - Schema `os` no RDS, criado pelo Flyway (`app/src/main/resources/db/migration`). O seed traz as marcas, os modelos e os clientes de exemplo da Fase 3.
 - Toda criação, alteração ou remoção de cliente grava `ClienteAtualizado` ou `ClienteRemovido` na tabela `outbox`, na mesma transação. O `OutboxPublisher` envia para a fila `g52-auth-clientes-<ambiente>` e, se falhar, tenta de novo com espera dobrada até 5 minutos. A troca de documento publica a remoção do antigo antes da atualização.
 - A abertura da OS cria a saga (tabelas `saga` e `saga_evento`) e grava o `IniciarDiagnostico` na outbox, na mesma transação, com o `sagaId` e o `correlationId` da requisição. O publicador envia para a fila do Execution Service.
+- O `RespostaListener` lê a fila `g52-os-saga-replies-<ambiente>`. Cada resposta é tratada numa transação: registra o `messageId` em `mensagem_processada` (repetida é descartada), confere se combina com o passo atual da saga, muda o status da OS e grava o próximo comando na outbox. Resposta de outro passo ou de outra saga é ignorada. Uma resposta que chega antes da anterior (o SQS não garante ordem) ainda avança a saga.
+- A entrega de uma OS finalizada envia `EmitirNotaFiscal` para o Billing.
+- Mensagens enviadas e processadas há mais de 7 dias são apagadas todo dia às 3h30.
 - O envelope e o catálogo de mensagens estão em `mensagens.md`, na documentação de arquitetura.
 
 ## Estrutura
@@ -89,7 +92,7 @@ Os testes usam H2 em modo PostgreSQL com as mesmas migrations, sem Docker. O rel
 Para subir a aplicação é preciso um PostgreSQL (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`). Sem a Lambda e sem o SQS:
 
 ```bash
-AUTH_ENABLED=false OUTBOX_PUBLICAR=false ./mvnw spring-boot:run
+AUTH_ENABLED=false OUTBOX_PUBLICAR=false SQS_CONSUMIR=false ./mvnw spring-boot:run
 ```
 
 A aplicação sobe na porta 8080, e `GET /os/info` devolve o nome do serviço e o ambiente.
