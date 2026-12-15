@@ -81,5 +81,8 @@ class SegurancaTest {
                 .getContentAsString().replaceAll(".*?\"id\":(\\d+).*", "$1");
         mvc.perform(get("/ordensDeServico/" + id).with(cliente(CPF_MARIA))).andExpect(status().isNotFound());
         mvc.perform(get("/ordensDeServico/" + id).with(cliente("84673421027"))).andExpect(status().isOk());
+        // a saga é só da equipe, nem o dono da OS vê
+        mvc.perform(get("/ordensDeServico/" + id + "/saga").with(cliente("84673421027"))).andExpect(status().isForbidden());
+        mvc.perform(get("/ordensDeServico/" + id + "/saga").with(admin())).andExpect(status().isOk());
     }
 }

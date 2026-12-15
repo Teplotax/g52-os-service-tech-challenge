@@ -7,9 +7,11 @@ import com.grupo52.os.domain.enums.Status;
 import com.grupo52.os.dto.request.CreateOrdemRequest;
 import com.grupo52.os.dto.response.OrdemResponse;
 import com.grupo52.os.dto.response.PagedResponse;
+import com.grupo52.os.dto.response.SagaResponse;
 import com.grupo52.os.exception.GatewayException;
 import com.grupo52.os.exception.ValidationException;
 import com.grupo52.os.usecase.OrdemUseCase;
+import com.grupo52.os.usecase.SagaUseCase;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +30,7 @@ import java.time.LocalDate;
 public class OrdemController {
 
     private final OrdemUseCase useCase;
+    private final SagaUseCase sagaUseCase;
 
     @PostMapping
     public ResponseEntity<OrdemResponse> criar(@Valid @RequestBody CreateOrdemRequest request) throws GatewayException {
@@ -52,6 +55,12 @@ public class OrdemController {
     @GetMapping("/{osId}")
     public OrdemResponse buscar(@PathVariable Long osId) throws GatewayException {
         return OrdemResponse.detalhe(useCase.buscar(osId));
+    }
+
+    // só a equipe: passos, comandos e respostas da saga, para acompanhar e demonstrar
+    @GetMapping("/{osId}/saga")
+    public SagaResponse saga(@PathVariable Long osId) throws GatewayException {
+        return SagaResponse.of(sagaUseCase.buscar(osId));
     }
 
     @PostMapping("/{osId}/cancelar")

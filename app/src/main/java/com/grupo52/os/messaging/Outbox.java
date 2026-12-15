@@ -23,10 +23,15 @@ public class Outbox {
     private final Clock clock;
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void registrar(Destino destino, String tipo, Long osId, Object payload) {
+    public UUID registrar(Destino destino, String tipo, Long osId, Object payload) {
+        return registrar(destino, tipo, null, osId, MDC.get("correlationId"), payload);
+    }
+
+    // comandos da saga levam o sagaId e o correlationId de quem abriu a OS; devolve o messageId
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID registrar(Destino destino, String tipo, String sagaId, Long osId, String correlationId, Object payload) {
         UUID id = UUID.randomUUID();
-        String correlationId = MDC.get("correlationId");
-        Envelope envelope = new Envelope(id, tipo, null, osId, correlationId, clock.instant(), Envelope.PRODUCER, payload);
+        Envelope envelope = new Envelope(id, tipo, sagaId, osId, correlationId, clock.instant(), Envelope.PRODUCER, payload);
         LocalDateTime agora = LocalDateTime.now(clock);
         repository.save(OutboxDatabase.builder()
                 .id(id)
@@ -37,5 +42,6 @@ public class Outbox {
                 .criadoEm(agora)
                 .proximaTentativa(agora)
                 .build());
+        return id;
     }
 }
