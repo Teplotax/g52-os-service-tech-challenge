@@ -47,6 +47,7 @@ app:
     lote: 10
   # nomes das filas vêm do configmap gerado pelo terraform
   filas:
+    consumir: ${SQS_CONSUMIR:true}
     entrada: ${SQS_FILA_ENTRADA:}
     auth: ${SQS_FILA_AUTH:}
     billing: ${SQS_FILA_BILLING:}
