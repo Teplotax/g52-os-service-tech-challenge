@@ -1,14 +1,19 @@
 package com.grupo52.os.gateway.impl;
 
 import com.grupo52.os.domain.Saga;
+import com.grupo52.os.domain.enums.EstadoSaga;
 import com.grupo52.os.gateway.SagaGateway;
 import com.grupo52.os.gateway.database.model.SagaDatabase;
 import com.grupo52.os.gateway.database.repository.SagaRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -32,6 +37,14 @@ public class SagaGatewayImpl implements SagaGateway {
             entity.atualizar(saga);
         }
         return repository.saveAndFlush(entity).toDomain();
+    }
+
+    // o lock só vale dentro da transação de quem chama
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Saga> vencidas(LocalDateTime agora, int lote) {
+        return repository.vencidas(List.of(EstadoSaga.EM_ANDAMENTO, EstadoSaga.COMPENSANDO), agora, Limit.of(lote))
+                .stream().map(SagaDatabase::toDomain).toList();
     }
 
     @Override

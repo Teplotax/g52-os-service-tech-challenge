@@ -14,7 +14,7 @@ import java.time.Clock;
 
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties(FilasProperties.class)
+@EnableConfigurationProperties({FilasProperties.class, SagaProperties.class})
 public class AppConfig {
 
     @Bean

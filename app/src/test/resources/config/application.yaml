@@ -11,3 +11,5 @@ app:
     publicar: false
   filas:
     consumir: false
+  saga:
+    verificar-prazos: false

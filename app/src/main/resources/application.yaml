@@ -45,6 +45,14 @@ app:
     publicar: ${OUTBOX_PUBLICAR:true}
     intervalo-ms: 1000
     lote: 10
+  # prazos das esperas da saga (docs/arquitetura/saga.md); dev e hom usam minutos para a demonstração
+  saga:
+    verificar-prazos: ${SAGA_VERIFICAR_PRAZOS:true}
+    prazo-aprovacao: ${SAGA_PRAZO_APROVACAO:72h}
+    prazo-aquisicao: ${SAGA_PRAZO_AQUISICAO:5d}
+    prazo-pagamento: ${SAGA_PRAZO_PAGAMENTO:24h}
+    # confirmação de cada compensação; vencido, a saga fica FALHA_COMPENSACAO
+    prazo-compensacao: ${SAGA_PRAZO_COMPENSACAO:30m}
   # nomes das filas vêm do configmap gerado pelo terraform
   filas:
     consumir: ${SQS_CONSUMIR:true}

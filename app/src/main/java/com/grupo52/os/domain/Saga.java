@@ -103,8 +103,23 @@ public class Saga {
     }
 
     public void avancar(PassoSaga passo, LocalDateTime agora) {
+        aguardar(passo, null, agora);
+    }
+
+    // passo que espera o cliente ou compras; vencido o prazo, o agendador compensa
+    public void aguardar(PassoSaga passo, LocalDateTime prazo, LocalDateTime agora) {
         passoAtual = passo;
+        this.prazo = prazo;
         atualizadoEm = agora;
+    }
+
+    public String motivoDoPrazo() {
+        return switch (passoAtual) {
+            case APROVACAO -> "Prazo de aprovação vencido";
+            case AQUISICAO -> "Prazo de aquisição vencido";
+            case PAGAMENTO -> "Prazo de pagamento vencido";
+            default -> "Prazo vencido";
+        };
     }
 
     public void concluir(LocalDateTime agora) {
@@ -125,6 +140,16 @@ public class Saga {
         };
     }
 
+    public void esperarConfirmacaoAte(LocalDateTime prazo) {
+        this.prazo = prazo;
+    }
+
+    public void falharCompensacao(LocalDateTime agora) {
+        estado = EstadoSaga.FALHA_COMPENSACAO;
+        prazo = null;
+        atualizadoEm = agora;
+    }
+
     public void compensar(List<String> lista, String motivo, LocalDateTime agora) {
         estado = EstadoSaga.COMPENSANDO;
         compensacoesPendentes = String.join(",", lista);
@@ -136,16 +161,19 @@ public class Saga {
         return compensacoesPendentes == null || compensacoesPendentes.isBlank() ? null : compensacoesPendentes.split(",")[0];
     }
 
+    // depois de FALHA_COMPENSACAO a confirmação ainda vale: o redrive da dlq continua de onde parou
     public boolean confirma(String tipo) {
         String atual = compensacaoAtual();
-        return estado == EstadoSaga.COMPENSANDO && atual != null && CONFIRMACOES.get(atual).contains(tipo);
+        boolean compensando = estado == EstadoSaga.COMPENSANDO || estado == EstadoSaga.FALHA_COMPENSACAO;
+        return compensando && atual != null && CONFIRMACOES.get(atual).contains(tipo);
     }
 
     // tira a compensação confirmada da fila; sem mais nenhuma, a saga fica COMPENSADA
     public void confirmarCompensacao(LocalDateTime agora) {
         int virgula = compensacoesPendentes.indexOf(',');
         compensacoesPendentes = virgula < 0 ? null : compensacoesPendentes.substring(virgula + 1);
-        if (compensacoesPendentes == null) estado = EstadoSaga.COMPENSADA;
+        estado = compensacoesPendentes == null ? EstadoSaga.COMPENSADA : EstadoSaga.COMPENSANDO;
+        prazo = null;
         atualizadoEm = agora;
     }
 }
