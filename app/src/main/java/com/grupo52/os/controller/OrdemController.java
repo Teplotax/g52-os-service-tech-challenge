@@ -7,15 +7,18 @@ import com.grupo52.os.domain.enums.Status;
 import com.grupo52.os.dto.request.CreateOrdemRequest;
 import com.grupo52.os.dto.response.OrdemResponse;
 import com.grupo52.os.dto.response.PagedResponse;
+import com.grupo52.os.dto.response.SagaResponse;
 import com.grupo52.os.exception.GatewayException;
 import com.grupo52.os.exception.ValidationException;
 import com.grupo52.os.usecase.OrdemUseCase;
+import com.grupo52.os.usecase.SagaUseCase;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -28,6 +31,7 @@ import java.time.LocalDate;
 public class OrdemController {
 
     private final OrdemUseCase useCase;
+    private final SagaUseCase sagaUseCase;
 
     @PostMapping
     public ResponseEntity<OrdemResponse> criar(@Valid @RequestBody CreateOrdemRequest request) throws GatewayException {
@@ -54,9 +58,18 @@ public class OrdemController {
         return OrdemResponse.detalhe(useCase.buscar(osId));
     }
 
+    // só a equipe: passos, comandos e respostas da saga, para acompanhar e demonstrar
+    @GetMapping("/{osId}/saga")
+    public SagaResponse saga(@PathVariable Long osId) throws GatewayException {
+        return SagaResponse.of(sagaUseCase.buscar(osId));
+    }
+
+    // 202 enquanto a saga desfaz os passos; a OS fica CANCELADA no fim
     @PostMapping("/{osId}/cancelar")
-    public OrdemResponse cancelar(@PathVariable Long osId) throws GatewayException, ValidationException {
-        return OrdemResponse.detalhe(useCase.cancelar(osId));
+    public ResponseEntity<OrdemResponse> cancelar(@PathVariable Long osId) throws GatewayException, ValidationException {
+        Ordem os = useCase.cancelar(osId);
+        return ResponseEntity.status(os.getStatus() == Status.CANCELADA ? HttpStatus.OK : HttpStatus.ACCEPTED)
+                .body(OrdemResponse.detalhe(os));
     }
 
     @PostMapping("/{osId}/entregar")
