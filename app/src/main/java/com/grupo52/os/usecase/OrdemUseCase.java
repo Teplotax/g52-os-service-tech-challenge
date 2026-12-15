@@ -28,6 +28,7 @@ public class OrdemUseCase {
     private final OrdemGateway ordemGateway;
     private final VeiculoGateway veiculoGateway;
     private final ClienteGateway clienteGateway;
+    private final SagaUseCase sagaUseCase;
 
     @Transactional(rollbackFor = Exception.class)
     public Ordem criar(String placa, String sintomas, String tagChave) throws GatewayException {
@@ -35,7 +36,9 @@ public class OrdemUseCase {
                 .orElseThrow(() -> new NotFoundGatewayException("Veículo não encontrado"));
         Cliente cliente = clienteGateway.buscar(veiculo.getClienteId())
                 .orElseThrow(() -> new NotFoundGatewayException("Cliente não encontrado"));
-        return ordemGateway.salvar(Ordem.nova(cliente, veiculo, sintomas, tagChave));
+        Ordem os = ordemGateway.salvar(Ordem.nova(cliente, veiculo, sintomas, tagChave));
+        sagaUseCase.iniciar(os);
+        return os;
     }
 
     public Ordem buscar(Long id) throws NotFoundGatewayException {
@@ -61,6 +64,8 @@ public class OrdemUseCase {
     public Ordem entregar(Long id) throws GatewayException, ValidationException {
         Ordem os = buscar(id);
         os.entregar();
-        return ordemGateway.salvar(os);
+        Ordem salva = ordemGateway.salvar(os);
+        if (salva.getStatus() == Status.ENTREGUE) sagaUseCase.emitirNotaFiscal(salva);
+        return salva;
     }
 }

@@ -2,7 +2,7 @@ package com.grupo52.os.config;
 
 import com.grupo52.os.messaging.FilasProperties;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,7 +24,7 @@ public class AppConfig {
 
     // credenciais pela cadeia padrão: no cluster vem do irsa (web identity)
     @Bean(destroyMethod = "close")
-    @ConditionalOnProperty(name = "app.outbox.publicar", havingValue = "true")
+    @ConditionalOnExpression("${app.outbox.publicar:false} or ${app.filas.consumir:false}")
     public SqsClient sqsClient(@Value("${app.aws.region}") String region) {
         return SqsClient.builder().region(Region.of(region)).build();
     }
