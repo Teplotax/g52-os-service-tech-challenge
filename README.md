@@ -28,13 +28,15 @@ Todas exigem o JWT da Lambda de autenticação. O token de cliente (CPF) só ace
 | `POST /ordensDeServico` | |
 | `GET /ordensDeServico` (filtros `placa`, `documentoCliente`, `status`, `complexidade`, `dataInicio`, `dataFim`) e `GET /ordensDeServico/{id}` | Sim |
 | `POST /ordensDeServico/{id}/cancelar` e `POST /ordensDeServico/{id}/entregar` | |
+| `GET /ordensDeServico/{id}/saga` (estado, passo atual e histórico de comandos e respostas) | |
 
-A OS nasce `RECEBIDA`. Os passos seguintes (diagnóstico, orçamento, pagamento e execução) chegam pela saga.
+A OS nasce `RECEBIDA` e abre a saga, que pede o diagnóstico ao Execution Service. Os passos seguintes (diagnóstico, orçamento, pagamento e execução) chegam pela saga.
 
 ## Banco e mensagens
 
 - Schema `os` no RDS, criado pelo Flyway (`app/src/main/resources/db/migration`). O seed traz as marcas, os modelos e os clientes de exemplo da Fase 3.
 - Toda criação, alteração ou remoção de cliente grava `ClienteAtualizado` ou `ClienteRemovido` na tabela `outbox`, na mesma transação. O `OutboxPublisher` envia para a fila `g52-auth-clientes-<ambiente>` e, se falhar, tenta de novo com espera dobrada até 5 minutos. A troca de documento publica a remoção do antigo antes da atualização.
+- A abertura da OS cria a saga (tabelas `saga` e `saga_evento`) e grava o `IniciarDiagnostico` na outbox, na mesma transação, com o `sagaId` e o `correlationId` da requisição. O publicador envia para a fila do Execution Service.
 - O envelope e o catálogo de mensagens estão em `mensagens.md`, na documentação de arquitetura.
 
 ## Estrutura
