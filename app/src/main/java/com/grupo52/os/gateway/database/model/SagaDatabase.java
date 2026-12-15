@@ -39,6 +39,7 @@ public class SagaDatabase {
 
     private LocalDateTime prazo;
     private String compensacoesPendentes;
+    private String motivo;
     private String correlationId;
     private LocalDateTime criadoEm;
     private LocalDateTime atualizadoEm;
@@ -68,6 +69,7 @@ public class SagaDatabase {
         passoAtual = s.getPassoAtual();
         prazo = s.getPrazo();
         compensacoesPendentes = s.getCompensacoesPendentes();
+        motivo = s.getMotivo();
         atualizadoEm = s.getAtualizadoEm();
         s.getEventos().stream()
                 .filter(e -> e.getId() == null)
@@ -82,6 +84,7 @@ public class SagaDatabase {
                 .passoAtual(passoAtual)
                 .prazo(prazo)
                 .compensacoesPendentes(compensacoesPendentes)
+                .motivo(motivo)
                 .correlationId(correlationId)
                 .criadoEm(criadoEm)
                 .atualizadoEm(atualizadoEm)

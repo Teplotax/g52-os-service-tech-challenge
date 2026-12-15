@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 public record SagaResponse(UUID id, Long osId, EstadoSaga estado, PassoSaga passoAtual, LocalDateTime prazo,
-                           List<String> compensacoesPendentes, LocalDateTime criadoEm, LocalDateTime atualizadoEm,
+                           List<String> compensacoesPendentes, String motivo, LocalDateTime criadoEm, LocalDateTime atualizadoEm,
                            List<Evento> eventos) {
 
     // payload já é json, sai como objeto
@@ -26,7 +26,7 @@ public record SagaResponse(UUID id, Long osId, EstadoSaga estado, PassoSaga pass
     public static SagaResponse of(Saga s) {
         List<String> pendentes = s.getCompensacoesPendentes() == null || s.getCompensacoesPendentes().isBlank()
                 ? List.of() : List.of(s.getCompensacoesPendentes().split(","));
-        return new SagaResponse(s.getId(), s.getOsId(), s.getEstado(), s.getPassoAtual(), s.getPrazo(), pendentes,
+        return new SagaResponse(s.getId(), s.getOsId(), s.getEstado(), s.getPassoAtual(), s.getPrazo(), pendentes, s.getMotivo(),
                 s.getCriadoEm(), s.getAtualizadoEm(), s.getEventos().stream().map(Evento::of).toList());
     }
 }

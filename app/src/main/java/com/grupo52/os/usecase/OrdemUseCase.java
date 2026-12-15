@@ -56,6 +56,8 @@ public class OrdemUseCase {
     @Transactional(rollbackFor = Exception.class)
     public Ordem cancelar(Long id) throws GatewayException, ValidationException {
         Ordem os = buscar(id);
+        // com saga, a OS só fica CANCELADA depois que as compensações forem confirmadas
+        if (sagaUseCase.cancelar(os)) return os;
         os.alterarStatus(Status.CANCELADA);
         return ordemGateway.salvar(os);
     }

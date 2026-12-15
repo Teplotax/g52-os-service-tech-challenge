@@ -2,10 +2,12 @@ package com.grupo52.os.usecase;
 
 import com.grupo52.os.domain.Ordem;
 import com.grupo52.os.domain.Saga;
+import com.grupo52.os.domain.enums.EstadoSaga;
 import com.grupo52.os.domain.enums.TipoEventoSaga;
 import com.grupo52.os.dto.comando.Comandos;
 import com.grupo52.os.dto.comando.GerarOrcamento;
 import com.grupo52.os.dto.comando.IniciarDiagnostico;
+import com.grupo52.os.exception.ConflictGatewayException;
 import com.grupo52.os.exception.GatewayException;
 import com.grupo52.os.exception.NotFoundGatewayException;
 import com.grupo52.os.exception.ValidationException;
@@ -25,6 +27,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -80,15 +84,16 @@ public class SagaUseCase {
             log.warn("resposta {} da OS {} sem saga correspondente, descartada", r.type(), r.osId());
             return;
         }
-        if (!saga.aceita(r.type())) {
+        boolean compensacao = saga.confirma(r.type());
+        if (!compensacao && !saga.aceita(r.type())) {
             log.warn("resposta {} fora do passo {} da saga {} ({}), ignorada", r.type(), saga.getPassoAtual(),
                     saga.getId(), saga.getEstado());
             return;
         }
         Ordem os = ordemGateway.buscar(r.osId())
                 .orElseThrow(() -> new IllegalStateException("OS " + r.osId() + " da saga " + saga.getId() + " não existe"));
-        // cancelada pela equipe; as compensações vêm com a H7.3
-        if (os.getStatus() == CANCELADA || os.getStatus() == DEVOLVIDO) {
+        // cancelada direto, sem passar pela compensação (OS anterior à H7.3)
+        if (!compensacao && (os.getStatus() == CANCELADA || os.getStatus() == DEVOLVIDO)) {
             log.warn("resposta {} da OS {} já cancelada, ignorada", r.type(), os.getId());
             return;
         }
@@ -96,7 +101,8 @@ public class SagaUseCase {
         saga.registrar(TipoEventoSaga.RESPOSTA, r.type(), uuid(r.messageId()),
                 r.payload() == null ? null : json.writeValueAsString(r.payload()), agora);
         try {
-            aplicar(r, saga, os, agora);
+            if (compensacao) confirmarCompensacao(saga, os, agora);
+            else aplicar(r, saga, os, agora);
             ordemGateway.salvar(os);
         } catch (GatewayException | ValidationException e) {
             throw new IllegalStateException("resposta " + r.type() + " não aplicada na OS " + os.getId(), e);
@@ -158,10 +164,56 @@ public class SagaUseCase {
                 os.mover(FINALIZADA);
                 saga.concluir(agora);
             }
+            case "OrcamentoRecusado" -> compensar(saga, saga.compensacoes(), "Orçamento recusado pelo cliente", agora);
+            case "AquisicaoRecusada" -> compensar(saga, saga.compensacoes(), "Aquisição de peças recusada", agora);
+            // a cobrança não chegou a existir, então não entra na lista
+            case "CobrancaFalhou" -> compensar(saga, saga.compensacoes().stream()
+                    .filter(c -> !c.equals(Saga.CANCELAR_COBRANCA)).toList(), "Falha ao criar a cobrança", agora);
+            case "PagamentoRecusado" -> compensar(saga, saga.compensacoes(), "Pagamento recusado", agora);
             default -> {
                 // NotaFiscalEmitida só fica no histórico
             }
         }
+    }
+
+    // cancelamento pela equipe; false quando não há saga para compensar e a OS cancela direto
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean cancelar(Ordem os) throws ConflictGatewayException {
+        Optional<Saga> encontrada = sagaGateway.buscarPorOs(os.getId());
+        if (encontrada.isEmpty()) return false;
+        Saga saga = encontrada.get();
+        if (saga.getEstado() == EstadoSaga.COMPENSANDO) {
+            throw new ConflictGatewayException("O cancelamento da ordem de serviço já está em andamento");
+        }
+        if (saga.getEstado() != EstadoSaga.EM_ANDAMENTO) return false;
+        compensar(saga, saga.compensacoes(), "Cancelada pela equipe", LocalDateTime.now(clock));
+        sagaGateway.salvar(saga);
+        return true;
+    }
+
+    private void compensar(Saga saga, List<String> compensacoes, String motivo, LocalDateTime agora) {
+        saga.compensar(compensacoes, motivo, agora);
+        enviarCompensacao(saga, agora);
+    }
+
+    // uma compensação por vez; a última confirmada cancela a OS
+    private void confirmarCompensacao(Saga saga, Ordem os, LocalDateTime agora) throws ValidationException {
+        saga.confirmarCompensacao(agora);
+        if (saga.getEstado() == EstadoSaga.COMPENSADA) os.mover(CANCELADA);
+        else enviarCompensacao(saga, agora);
+    }
+
+    private void enviarCompensacao(Saga saga, LocalDateTime agora) {
+        String tipo = saga.compensacaoAtual();
+        if (tipo == null) return;
+        Destino destino = switch (tipo) {
+            case Saga.ENCERRAR_DIAGNOSTICO, Saga.LIBERAR_RESERVAS, Saga.CANCELAR_EXECUCAO -> Destino.EXECUTION;
+            default -> Destino.BILLING;
+        };
+        Map<String, Object> payload = Map.of("motivo", saga.getMotivo());
+        UUID messageId = outbox.registrar(destino, tipo, saga.getId().toString(), saga.getOsId(),
+                saga.getCorrelationId(), payload);
+        saga.registrar(TipoEventoSaga.COMPENSACAO, tipo, messageId, json.writeValueAsString(payload), agora);
     }
 
     private void enviar(Saga saga, Destino destino, String tipo, Object payload, LocalDateTime agora) {
