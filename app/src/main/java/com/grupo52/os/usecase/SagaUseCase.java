@@ -1,5 +1,6 @@
 package com.grupo52.os.usecase;
 
+import com.grupo52.os.config.SagaProperties;
 import com.grupo52.os.domain.Ordem;
 import com.grupo52.os.domain.Saga;
 import com.grupo52.os.domain.enums.EstadoSaga;
@@ -47,6 +48,7 @@ public class SagaUseCase {
     private final Processadas processadas;
     private final ObjectMapper json;
     private final Clock clock;
+    private final SagaProperties prazos;
 
     // passo 1: abre a saga junto com a OS e pede o diagnóstico
     @Transactional(propagation = Propagation.MANDATORY)
@@ -126,7 +128,7 @@ public class SagaUseCase {
             case "OrcamentoGerado" -> {
                 os.registrarOrcamento(r.decimal("total"));
                 os.mover(AGUARDANDO_APROVACAO);
-                saga.avancar(APROVACAO, agora);
+                saga.aguardar(APROVACAO, agora.plus(prazos.prazoAprovacao()), agora);
             }
             case "OrcamentoAprovado" -> {
                 os.mover(AGUARDANDO_APROVACAO);
@@ -137,7 +139,7 @@ public class SagaUseCase {
             }
             case "AquisicaoNecessaria" -> {
                 os.mover(AGUARDANDO_AQUISICAO);
-                saga.avancar(AQUISICAO, agora);
+                saga.aguardar(AQUISICAO, agora.plus(prazos.prazoAquisicao()), agora);
             }
             case "ItensReservados" -> {
                 enviar(saga, Destino.BILLING, Comandos.CRIAR_COBRANCA,
@@ -146,7 +148,7 @@ public class SagaUseCase {
             }
             case "CobrancaCriada" -> {
                 os.mover(AGUARDANDO_PAGAMENTO);
-                saga.avancar(PAGAMENTO, agora);
+                saga.aguardar(PAGAMENTO, agora.plus(prazos.prazoPagamento()), agora);
             }
             case "PagamentoConfirmado" -> {
                 os.mover(AGUARDANDO_PAGAMENTO);
@@ -185,10 +187,31 @@ public class SagaUseCase {
         if (saga.getEstado() == EstadoSaga.COMPENSANDO) {
             throw new ConflictGatewayException("O cancelamento da ordem de serviço já está em andamento");
         }
+        if (saga.getEstado() == EstadoSaga.FALHA_COMPENSACAO) {
+            throw new ConflictGatewayException("Uma compensação da ordem de serviço falhou e precisa de intervenção");
+        }
         if (saga.getEstado() != EstadoSaga.EM_ANDAMENTO) return false;
         compensar(saga, saga.compensacoes(), "Cancelada pela equipe", LocalDateTime.now(clock));
         sagaGateway.salvar(saga);
         return true;
+    }
+
+    // agendador: espera vencida inicia a compensação; compensação sem confirmação vira FALHA_COMPENSACAO
+    @Transactional
+    public int vencerPrazos(LocalDateTime agora, int lote) {
+        List<Saga> vencidas = sagaGateway.vencidas(agora, lote);
+        for (Saga saga : vencidas) {
+            if (saga.getEstado() == EstadoSaga.COMPENSANDO) {
+                log.error("compensação {} da saga {} (OS {}) sem confirmação no prazo, saga em FALHA_COMPENSACAO",
+                        saga.compensacaoAtual(), saga.getId(), saga.getOsId());
+                saga.falharCompensacao(agora);
+            } else {
+                log.warn("{} na saga {} (OS {}), iniciando a compensação", saga.motivoDoPrazo(), saga.getId(), saga.getOsId());
+                compensar(saga, saga.compensacoes(), saga.motivoDoPrazo(), agora);
+            }
+            sagaGateway.salvar(saga);
+        }
+        return vencidas.size();
     }
 
     private void compensar(Saga saga, List<String> compensacoes, String motivo, LocalDateTime agora) {
@@ -214,6 +237,7 @@ public class SagaUseCase {
         UUID messageId = outbox.registrar(destino, tipo, saga.getId().toString(), saga.getOsId(),
                 saga.getCorrelationId(), payload);
         saga.registrar(TipoEventoSaga.COMPENSACAO, tipo, messageId, json.writeValueAsString(payload), agora);
+        saga.esperarConfirmacaoAte(agora.plus(prazos.prazoCompensacao()));
     }
 
     private void enviar(Saga saga, Destino destino, String tipo, Object payload, LocalDateTime agora) {

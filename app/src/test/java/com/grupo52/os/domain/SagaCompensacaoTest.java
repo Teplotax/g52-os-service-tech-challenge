@@ -60,4 +60,10 @@ class SagaCompensacaoTest {
         s.compensar(List.of(), "vazia", agora);
         assertThat(s.compensacaoAtual()).isNull();
     }
+
+    @Test
+    void motivoDoPrazoPeloPasso() {
+        assertThat(noPasso(PassoSaga.APROVACAO).motivoDoPrazo()).isEqualTo("Prazo de aprovação vencido");
+        assertThat(noPasso(PassoSaga.DIAGNOSTICO).motivoDoPrazo()).isEqualTo("Prazo vencido");
+    }
 }

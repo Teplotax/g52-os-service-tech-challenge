@@ -42,6 +42,8 @@ O cancelamento de uma OS com saga em andamento responde 202: a saga desfaz os pa
 - O `RespostaListener` lê a fila `g52-os-saga-replies-<ambiente>`. Cada resposta é tratada numa transação: registra o `messageId` em `mensagem_processada` (repetida é descartada), confere se combina com o passo atual da saga, muda o status da OS e grava o próximo comando na outbox. Resposta de outro passo ou de outra saga é ignorada. Uma resposta que chega antes da anterior (o SQS não garante ordem) ainda avança a saga.
 - Uma resposta de falha (`OrcamentoRecusado`, `AquisicaoRecusada`, `CobrancaFalhou`, `PagamentoRecusado`) ou o cancelamento pela equipe leva a saga a `COMPENSANDO`. As compensações dos passos feitos saem uma por vez, em ordem inversa, e cada uma espera a confirmação antes da próxima. No fim, a saga fica `COMPENSADA` e a OS `CANCELADA`.
 - A entrega de uma OS finalizada envia `EmitirNotaFiscal` para o Billing.
+- Um agendador verifica a cada minuto as sagas com prazo vencido, com `SKIP LOCKED` para duas réplicas não tratarem a mesma saga. Aprovação, aquisição e pagamento vencidos iniciam a compensação. Uma compensação sem confirmação no prazo deixa a saga em `FALHA_COMPENSACAO`; se a confirmação chegar depois (redrive da DLQ), a saga continua de onde parou.
+- Prazos em `SAGA_PRAZO_APROVACAO` (72h), `SAGA_PRAZO_AQUISICAO` (5d), `SAGA_PRAZO_PAGAMENTO` (24h) e `SAGA_PRAZO_COMPENSACAO` (30m). O deploy usa esses valores em prod e 15 minutos (10 para a compensação) em dev e hom.
 - Mensagens enviadas e processadas há mais de 7 dias são apagadas todo dia às 3h30.
 - O envelope e o catálogo de mensagens estão em `mensagens.md`, na documentação de arquitetura.
 
