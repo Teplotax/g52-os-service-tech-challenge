@@ -73,6 +73,20 @@ public class Ordem {
         registrar(novo);
     }
 
+    // só muda se ainda não estiver lá; a saga usa para tolerar resposta que chega antes da anterior
+    public void mover(Status alvo) throws InvalidStatusChangeException {
+        if (status != alvo) alterarStatus(alvo);
+    }
+
+    // cópias dos valores do billing
+    public void registrarOrcamento(BigDecimal valor) {
+        valorOrcamento = valor;
+    }
+
+    public void registrarAprovacao(BigDecimal valor) {
+        valorAprovado = valor;
+    }
+
     // finalizada vai para o cliente; cancelada devolve o veículo sem o serviço
     public void entregar() throws InvalidStatusChangeException, InvalidStatusException {
         if (status != FINALIZADA && status != CANCELADA) {
