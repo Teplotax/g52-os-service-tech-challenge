@@ -188,7 +188,12 @@ jobs:
       LB_SUBNETS: ${{ needs.config.outputs.lb_subnets }}
       NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
       NEW_RELIC_AGENT_ENABLED: ${{ secrets.NEW_RELIC_LICENSE_KEY != '' }}
-      ENVSUBST_VARS: "$APP_IMAGE $ROLE_ARN $ENVIRONMENT $AWS_REGION $LB_SUBNETS $JWT_JWK_SET_URI $DB_HOST $DB_PORT $DB_NAME $DB_USERNAME $DB_PASSWORD $NEW_RELIC_LICENSE_KEY $NEW_RELIC_AGENT_ENABLED"
+      # prazos da saga: os de verdade em prod, minutos em dev e hom para a demonstração
+      SAGA_PRAZO_APROVACAO: ${{ inputs.environment == 'prod' && '72h' || '15m' }}
+      SAGA_PRAZO_AQUISICAO: ${{ inputs.environment == 'prod' && '5d' || '15m' }}
+      SAGA_PRAZO_PAGAMENTO: ${{ inputs.environment == 'prod' && '24h' || '15m' }}
+      SAGA_PRAZO_COMPENSACAO: ${{ inputs.environment == 'prod' && '30m' || '10m' }}
+      ENVSUBST_VARS: "$APP_IMAGE $ROLE_ARN $ENVIRONMENT $AWS_REGION $LB_SUBNETS $JWT_JWK_SET_URI $DB_HOST $DB_PORT $DB_NAME $DB_USERNAME $DB_PASSWORD $NEW_RELIC_LICENSE_KEY $NEW_RELIC_AGENT_ENABLED $SAGA_PRAZO_APROVACAO $SAGA_PRAZO_AQUISICAO $SAGA_PRAZO_PAGAMENTO $SAGA_PRAZO_COMPENSACAO"
       MANIFESTS: "namespace serviceaccount configmap secret deployment service ingress hpa"
 
     steps:
@@ -270,7 +275,7 @@ jobs:
           done
           # configmap e secret não mudam o template do pod, então força o restart
           kubectl rollout restart deployment/$SERVICE -n $NS
-          kubectl rollout status deployment/$SERVICE -n $NS --timeout=300s
+          kubectl rollout status deployment/$SERVICE -n $NS --timeout=420s
 
       - name: Smoke test pelo ALB
         if: env.DESTROY != 'true'
