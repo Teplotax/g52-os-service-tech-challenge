@@ -36,7 +36,7 @@ O cancelamento de uma OS com saga em andamento responde 202: a saga desfaz os pa
 
 ## Banco e mensagens
 
-- Schema `os` no RDS, criado pelo Flyway (`app/src/main/resources/db/migration`). O seed traz as marcas, os modelos e os clientes de exemplo da Fase 3.
+- Schema `os` no RDS, criado pelo Flyway (`app/src/main/resources/db/migration`). O seed traz 16 marcas, 63 modelos e os clientes de exemplo da Fase 3. O catálogo do Execution Service usa os IDs dos modelos, então modelo novo entra nos dois.
 - Toda criação, alteração ou remoção de cliente grava `ClienteAtualizado` ou `ClienteRemovido` na tabela `outbox`, na mesma transação. O `OutboxPublisher` envia para a fila `g52-auth-clientes-<ambiente>` e, se falhar, tenta de novo com espera dobrada até 5 minutos. A troca de documento publica a remoção do antigo antes da atualização.
 - A abertura da OS cria a saga (tabelas `saga` e `saga_evento`) e grava o `IniciarDiagnostico` na outbox, na mesma transação, com o `sagaId` e o `correlationId` da requisição. O publicador envia para a fila do Execution Service.
 - O `RespostaListener` lê a fila `g52-os-saga-replies-<ambiente>`. Cada resposta é tratada numa transação: registra o `messageId` em `mensagem_processada` (repetida é descartada), confere se combina com o passo atual da saga, muda o status da OS e grava o próximo comando na outbox. Resposta de outro passo ou de outra saga é ignorada. Uma resposta que chega antes da anterior (o SQS não garante ordem) ainda avança a saga.
