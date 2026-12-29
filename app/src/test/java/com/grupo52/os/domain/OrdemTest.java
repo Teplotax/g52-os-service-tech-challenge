@@ -33,12 +33,12 @@ class OrdemTest {
 
     @Test
     void caminhoFelizComPagamento() throws Exception {
-        Ordem os = em(EM_DIAGNOSTICO, AGUARDANDO_APROVACAO, AGUARDANDO_AQUISICAO, AGUARDANDO_PAGAMENTO,
-                APROVADA, EM_EXECUCAO, FINALIZADA);
+        Ordem os = em(EM_DIAGNOSTICO, AGUARDANDO_APROVACAO, AGUARDANDO_AQUISICAO, APROVADA, EM_EXECUCAO,
+                FINALIZADA, AGUARDANDO_PAGAMENTO, PAGA);
         os.entregar();
         assertThat(os.getStatus()).isEqualTo(ENTREGUE);
         assertThat(os.getTagChave()).isNull();
-        assertThat(os.getHistorico()).hasSize(9);
+        assertThat(os.getHistorico()).hasSize(10);
     }
 
     @Test
@@ -52,14 +52,16 @@ class OrdemTest {
     @EnumSource(value = Status.class, names = {"ENTREGUE", "DEVOLVIDO"})
     void estadosFinaisNaoMudam(Status fim) throws Exception {
         Ordem os = fim == ENTREGUE
-                ? em(EM_DIAGNOSTICO, AGUARDANDO_APROVACAO, AGUARDANDO_PAGAMENTO, APROVADA, EM_EXECUCAO, FINALIZADA, ENTREGUE)
+                ? em(EM_DIAGNOSTICO, AGUARDANDO_APROVACAO, APROVADA, EM_EXECUCAO, FINALIZADA, AGUARDANDO_PAGAMENTO, PAGA, ENTREGUE)
                 : em(CANCELADA, DEVOLVIDO);
         assertThatThrownBy(() -> os.alterarStatus(CANCELADA)).isInstanceOf(InvalidStatusChangeException.class);
     }
 
     @Test
-    void entregaSoDeFinalizadaOuCancelada() throws Exception {
+    void entregaSoDepoisDePagaOuCancelada() throws Exception {
         assertThatThrownBy(() -> nova().entregar()).isInstanceOf(InvalidStatusException.class);
+        Ordem pronta = em(EM_DIAGNOSTICO, AGUARDANDO_APROVACAO, APROVADA, EM_EXECUCAO, FINALIZADA);
+        assertThatThrownBy(pronta::entregar).isInstanceOf(InvalidStatusException.class);
         Ordem cancelada = em(CANCELADA);
         cancelada.entregar();
         assertThat(cancelada.getStatus()).isEqualTo(DEVOLVIDO);

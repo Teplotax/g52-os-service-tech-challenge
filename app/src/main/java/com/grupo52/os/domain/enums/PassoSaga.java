@@ -8,10 +8,10 @@ public enum PassoSaga {
     APROVACAO,
     RESERVA,
     AQUISICAO,
-    COBRANCA,
-    PAGAMENTO,
     LIBERACAO,
     INICIO_EXECUCAO,
     EXECUCAO,
+    COBRANCA,
+    PAGAMENTO,
     FIM
 }

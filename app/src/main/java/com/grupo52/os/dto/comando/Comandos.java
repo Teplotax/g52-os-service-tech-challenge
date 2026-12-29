@@ -19,5 +19,5 @@ public final class Comandos {
 
     public record ReservarItens(JsonNode servicos) {}
 
-    public record CriarCobranca(BigDecimal valor, JsonNode servicos) {}
+    public record CriarCobranca(BigDecimal valor) {}
 }

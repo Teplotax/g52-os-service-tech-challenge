@@ -52,14 +52,9 @@ class OrquestracaoIntegracaoTest extends SagaIntegracaoBase {
         statusDaOs("AGUARDANDO_AQUISICAO");
 
         responder("ItensReservados", "{\"servicos\":[1],\"itens\":[{\"sku\":\"P-1\",\"quantidade\":2}]}");
-        assertThat(comandos("CriarCobranca").getFirst().getCorpo()).contains("\"valor\":310.00", "\"servicos\":[1]");
-
-        responder("CobrancaCriada", "{\"pagamentoId\":3,\"valor\":310.00,\"link\":\"https://mp\"}");
-        statusDaOs("AGUARDANDO_PAGAMENTO");
-
-        responder("PagamentoConfirmado", "{\"pagamentoId\":3,\"valor\":310.00}");
         statusDaOs("APROVADA");
         assertThat(comandos("LiberarParaExecucao")).hasSize(1);
+        assertThat(comandos("CriarCobranca")).isEmpty();
 
         responder("ExecucaoEnfileirada", "{}");
         assertThat(saga().getPassoAtual()).isEqualTo(PassoSaga.INICIO_EXECUCAO);
@@ -67,6 +62,15 @@ class OrquestracaoIntegracaoTest extends SagaIntegracaoBase {
         statusDaOs("EM_EXECUCAO");
         responder("ExecucaoFinalizada", "{}");
         statusDaOs("FINALIZADA");
+        assertThat(comandos("CriarCobranca").getFirst().getCorpo()).contains("\"valor\":310.00");
+        assertThat(comandos("CriarCobranca").getFirst().getDestino()).isEqualTo("billing");
+
+        responder("CobrancaCriada", "{\"pagamentoId\":3,\"valor\":310.00,\"link\":\"https://mp\"}");
+        statusDaOs("AGUARDANDO_PAGAMENTO");
+        mvc.perform(post("/ordensDeServico/" + osId + "/entregar")).andExpect(status().isUnprocessableContent());
+
+        responder("PagamentoConfirmado", "{\"pagamentoId\":3,\"valor\":310.00}");
+        statusDaOs("PAGA");
         assertThat(saga().getEstado()).isEqualTo(EstadoSaga.CONCLUIDA);
 
         mvc.perform(post("/ordensDeServico/" + osId + "/entregar")).andExpect(jsonPath("$.status").value("ENTREGUE"));
@@ -82,7 +86,7 @@ class OrquestracaoIntegracaoTest extends SagaIntegracaoBase {
                 .andExpect(jsonPath("$.eventos[3].mensagem").value("GerarOrcamento"))
                 .andExpect(jsonPath("$.eventos[17].mensagem").value("NotaFiscalEmitida"))
                 .andExpect(jsonPath("$.eventos[17].payload.numero").value("NF-2026-000001"));
-        mvc.perform(get("/ordensDeServico/" + osId)).andExpect(jsonPath("$.historico.length()").value(9));
+        mvc.perform(get("/ordensDeServico/" + osId)).andExpect(jsonPath("$.historico.length()").value(10));
     }
 
     @Test
@@ -121,22 +125,24 @@ class OrquestracaoIntegracaoTest extends SagaIntegracaoBase {
         responder("OrcamentoAprovado", "{\"servicos\":[1],\"valor\":310.00}");
         statusDaOs("AGUARDANDO_APROVACAO");
         responder("ItensReservados", "{\"servicos\":[1]}");
-        responder("PagamentoConfirmado", "{}");
         statusDaOs("APROVADA");
         responder("ExecucaoIniciada", "{}");
         statusDaOs("EM_EXECUCAO");
+        responder("ExecucaoFinalizada", "{}");
+        responder("PagamentoConfirmado", "{}");
+        statusDaOs("PAGA");
+        responder("CobrancaCriada", "{}");
+        statusDaOs("PAGA");
 
         abrir();
         responder("DiagnosticoConcluido", "{\"servicos\":[]}");
         responder("OrcamentoGerado", "{\"total\":0}");
         responder("OrcamentoAprovado", "{\"servicos\":[]}");
         responder("ItensReservados", "{}");
-        responder("CobrancaCriada", "{}");
-        responder("PagamentoConfirmado", "{}");
         responder("ExecucaoEnfileirada", "{}");
         responder("ExecucaoFinalizada", "{}");
         statusDaOs("FINALIZADA");
-        assertThat(saga().getEstado()).isEqualTo(EstadoSaga.CONCLUIDA);
+        assertThat(saga().getPassoAtual()).isEqualTo(PassoSaga.COBRANCA);
     }
 
     @Test
@@ -155,7 +161,7 @@ class OrquestracaoIntegracaoTest extends SagaIntegracaoBase {
     void osSemSagaEntregaSemPedirNotaFiscal() throws Exception {
         abrir();
         for (String r : List.of("DiagnosticoConcluido", "OrcamentoAprovado", "ItensReservados",
-                "PagamentoConfirmado", "ExecucaoIniciada", "ExecucaoFinalizada")) {
+                "ExecucaoIniciada", "ExecucaoFinalizada", "PagamentoConfirmado")) {
             responder(r, "{}");
         }
         jdbc.update("delete from os.saga_evento");

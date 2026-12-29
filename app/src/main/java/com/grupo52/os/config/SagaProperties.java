@@ -6,5 +6,5 @@ import java.time.Duration;
 
 @ConfigurationProperties("app.saga")
 public record SagaProperties(Duration prazoAprovacao, Duration prazoAquisicao, Duration prazoPagamento,
-                             Duration prazoCompensacao) {
+                             Duration prazoNovaCobranca, Duration prazoCompensacao) {
 }
