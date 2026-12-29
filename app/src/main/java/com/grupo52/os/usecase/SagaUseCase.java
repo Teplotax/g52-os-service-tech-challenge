@@ -142,16 +142,6 @@ public class SagaUseCase {
                 saga.aguardar(AQUISICAO, agora.plus(prazos.prazoAquisicao()), agora);
             }
             case "ItensReservados" -> {
-                enviar(saga, Destino.BILLING, Comandos.CRIAR_COBRANCA,
-                        new Comandos.CriarCobranca(os.getValorAprovado(), r.campo("servicos")), agora);
-                saga.avancar(COBRANCA, agora);
-            }
-            case "CobrancaCriada" -> {
-                os.mover(AGUARDANDO_PAGAMENTO);
-                saga.aguardar(PAGAMENTO, agora.plus(prazos.prazoPagamento()), agora);
-            }
-            case "PagamentoConfirmado" -> {
-                os.mover(AGUARDANDO_PAGAMENTO);
                 os.mover(APROVADA);
                 enviar(saga, Destino.EXECUTION, Comandos.LIBERAR_PARA_EXECUCAO, Comandos.VAZIO, agora);
                 saga.avancar(LIBERACAO, agora);
@@ -164,21 +154,30 @@ public class SagaUseCase {
             case "ExecucaoFinalizada" -> {
                 os.mover(EM_EXECUCAO);
                 os.mover(FINALIZADA);
+                cobrar(saga, os, agora);
+            }
+            case "CobrancaCriada" -> {
+                os.mover(AGUARDANDO_PAGAMENTO);
+                saga.aguardar(PAGAMENTO, agora.plus(prazos.prazoPagamento()), agora);
+            }
+            case "PagamentoConfirmado" -> {
+                os.mover(AGUARDANDO_PAGAMENTO);
+                os.mover(PAGA);
                 saga.concluir(agora);
+            }
+            case "CobrancaFalhou" -> {
+                log.error("cobrança da OS {} falhou, nova tentativa em {}", os.getId(), prazos.prazoNovaCobranca());
+                saga.aguardar(COBRANCA, agora.plus(prazos.prazoNovaCobranca()), agora);
             }
             case "OrcamentoRecusado" -> compensar(saga, saga.compensacoes(), "Orçamento recusado pelo cliente", agora);
             case "AquisicaoRecusada" -> compensar(saga, saga.compensacoes(), "Aquisição de peças recusada", agora);
-            // a cobrança não chegou a existir, então não entra na lista
-            case "CobrancaFalhou" -> compensar(saga, saga.compensacoes().stream()
-                    .filter(c -> !c.equals(Saga.CANCELAR_COBRANCA)).toList(), "Falha ao criar a cobrança", agora);
-            case "PagamentoRecusado" -> compensar(saga, saga.compensacoes(), "Pagamento recusado", agora);
             default -> {
-                // NotaFiscalEmitida só fica no histórico
+                // PagamentoRecusado (o mesmo link ainda vale) e NotaFiscalEmitida só ficam no histórico
             }
         }
     }
 
-    // cancelamento pela equipe; false quando não há saga para compensar e a OS cancela direto
+    // cancelamento pela equipe; false quando não há o que compensar e vale só a regra de status da OS
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean cancelar(Ordem os) throws ConflictGatewayException {
         Optional<Saga> encontrada = sagaGateway.buscarPorOs(os.getId());
@@ -190,13 +189,14 @@ public class SagaUseCase {
         if (saga.getEstado() == EstadoSaga.FALHA_COMPENSACAO) {
             throw new ConflictGatewayException("Uma compensação da ordem de serviço falhou e precisa de intervenção");
         }
-        if (saga.getEstado() != EstadoSaga.EM_ANDAMENTO) return false;
+        if (saga.getEstado() != EstadoSaga.EM_ANDAMENTO || saga.servicoPronto()) return false;
         compensar(saga, saga.compensacoes(), "Cancelada pela equipe", LocalDateTime.now(clock));
         sagaGateway.salvar(saga);
         return true;
     }
 
-    // agendador: espera vencida inicia a compensação; compensação sem confirmação vira FALHA_COMPENSACAO
+    // agendador: espera vencida inicia a compensação ou, com o serviço pronto, outra cobrança;
+    // compensação sem confirmação vira FALHA_COMPENSACAO
     @Transactional
     public int vencerPrazos(LocalDateTime agora, int lote) {
         List<Saga> vencidas = sagaGateway.vencidas(agora, lote);
@@ -205,6 +205,10 @@ public class SagaUseCase {
                 log.error("compensação {} da saga {} (OS {}) sem confirmação no prazo, saga em FALHA_COMPENSACAO",
                         saga.compensacaoAtual(), saga.getId(), saga.getOsId());
                 saga.falharCompensacao(agora);
+            } else if (saga.servicoPronto()) {
+                Ordem os = ordemGateway.buscar(saga.getOsId()).orElseThrow();
+                log.info("OS {} pronta e sem pagamento, nova cobrança", os.getId());
+                cobrar(saga, os, agora);
             } else {
                 log.warn("{} na saga {} (OS {}), iniciando a compensação", saga.motivoDoPrazo(), saga.getId(), saga.getOsId());
                 compensar(saga, saga.compensacoes(), saga.motivoDoPrazo(), agora);
@@ -212,6 +216,11 @@ public class SagaUseCase {
             sagaGateway.salvar(saga);
         }
         return vencidas.size();
+    }
+
+    private void cobrar(Saga saga, Ordem os, LocalDateTime agora) {
+        enviar(saga, Destino.BILLING, Comandos.CRIAR_COBRANCA, new Comandos.CriarCobranca(os.getValorAprovado()), agora);
+        saga.avancar(COBRANCA, agora);
     }
 
     private void compensar(Saga saga, List<String> compensacoes, String motivo, LocalDateTime agora) {

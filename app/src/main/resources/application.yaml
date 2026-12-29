@@ -50,7 +50,10 @@ app:
     verificar-prazos: ${SAGA_VERIFICAR_PRAZOS:true}
     prazo-aprovacao: ${SAGA_PRAZO_APROVACAO:72h}
     prazo-aquisicao: ${SAGA_PRAZO_AQUISICAO:5d}
+    # vencido, a saga pede outra cobrança; o billing renova o link
     prazo-pagamento: ${SAGA_PRAZO_PAGAMENTO:24h}
+    # espera para tentar de novo quando o billing não consegue criar a cobrança
+    prazo-nova-cobranca: ${SAGA_PRAZO_NOVA_COBRANCA:10m}
     # confirmação de cada compensação; vencido, a saga fica FALHA_COMPENSACAO
     prazo-compensacao: ${SAGA_PRAZO_COMPENSACAO:30m}
   # nomes das filas vêm do configmap gerado pelo terraform

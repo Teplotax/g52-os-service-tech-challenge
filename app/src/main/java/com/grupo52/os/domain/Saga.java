@@ -32,15 +32,16 @@ public class Saga {
             entry("OrcamentoAprovado", Set.of(GERAR_ORCAMENTO, APROVACAO)),
             entry("AquisicaoNecessaria", Set.of(RESERVA)),
             entry("ItensReservados", Set.of(RESERVA, AQUISICAO)),
-            entry("CobrancaCriada", Set.of(COBRANCA)),
-            entry("PagamentoConfirmado", Set.of(COBRANCA, PAGAMENTO)),
             entry("ExecucaoEnfileirada", Set.of(LIBERACAO)),
             entry("ExecucaoIniciada", Set.of(LIBERACAO, INICIO_EXECUCAO)),
             entry("ExecucaoFinalizada", Set.of(INICIO_EXECUCAO, EXECUCAO)),
+            entry("CobrancaCriada", Set.of(COBRANCA)),
+            entry("PagamentoConfirmado", Set.of(COBRANCA, PAGAMENTO)),
             entry("NotaFiscalEmitida", Set.of(FIM)),
             // falhas: iniciam a compensação
             entry("OrcamentoRecusado", Set.of(GERAR_ORCAMENTO, APROVACAO)),
             entry("AquisicaoRecusada", Set.of(RESERVA, AQUISICAO)),
+            // falhas com o serviço pronto: não desfazem nada, a cobrança é tentada de novo
             entry("CobrancaFalhou", Set.of(COBRANCA)),
             entry("PagamentoRecusado", Set.of(COBRANCA, PAGAMENTO))
     );
@@ -48,17 +49,13 @@ public class Saga {
     public static final String ENCERRAR_DIAGNOSTICO = "EncerrarDiagnostico";
     public static final String CANCELAR_ORCAMENTO = "CancelarOrcamento";
     public static final String LIBERAR_RESERVAS = "LiberarReservas";
-    public static final String CANCELAR_COBRANCA = "CancelarCobranca";
-    public static final String ESTORNAR_PAGAMENTO = "EstornarPagamento";
     public static final String CANCELAR_EXECUCAO = "CancelarExecucao";
 
-    // respostas que confirmam cada compensação; CancelarCobranca vira estorno se o pagamento entrou antes
+    // respostas que confirmam cada compensação
     private static final Map<String, Set<String>> CONFIRMACOES = Map.of(
             ENCERRAR_DIAGNOSTICO, Set.of("DiagnosticoEncerrado"),
             CANCELAR_ORCAMENTO, Set.of("OrcamentoCancelado"),
             LIBERAR_RESERVAS, Set.of("ReservasLiberadas"),
-            CANCELAR_COBRANCA, Set.of("CobrancaCancelada", "PagamentoEstornado"),
-            ESTORNAR_PAGAMENTO, Set.of("PagamentoEstornado"),
             CANCELAR_EXECUCAO, Set.of("ExecucaoCancelada")
     );
 
@@ -106,7 +103,7 @@ public class Saga {
         aguardar(passo, null, agora);
     }
 
-    // passo que espera o cliente ou compras; vencido o prazo, o agendador compensa
+    // passo com prazo; vencido, o agendador compensa ou, com o serviço pronto, cobra de novo
     public void aguardar(PassoSaga passo, LocalDateTime prazo, LocalDateTime agora) {
         passoAtual = passo;
         this.prazo = prazo;
@@ -117,7 +114,6 @@ public class Saga {
         return switch (passoAtual) {
             case APROVACAO -> "Prazo de aprovação vencido";
             case AQUISICAO -> "Prazo de aquisição vencido";
-            case PAGAMENTO -> "Prazo de pagamento vencido";
             default -> "Prazo vencido";
         };
     }
@@ -127,16 +123,20 @@ public class Saga {
         avancar(FIM, agora);
     }
 
+    // com o serviço pronto não tem mais volta: dali em diante a saga só insiste na cobrança
+    public boolean servicoPronto() {
+        return passoAtual == COBRANCA || passoAtual == PAGAMENTO || passoAtual == FIM;
+    }
+
     // o que desfazer, em ordem inversa, conforme o último comando enviado (docs/arquitetura/saga.md)
     public List<String> compensacoes() {
         return switch (passoAtual) {
             case INICIAR_DIAGNOSTICO, DIAGNOSTICO -> List.of(ENCERRAR_DIAGNOSTICO);
             case GERAR_ORCAMENTO, APROVACAO -> List.of(CANCELAR_ORCAMENTO, ENCERRAR_DIAGNOSTICO);
             case RESERVA, AQUISICAO -> List.of(LIBERAR_RESERVAS, CANCELAR_ORCAMENTO, ENCERRAR_DIAGNOSTICO);
-            case COBRANCA, PAGAMENTO -> List.of(CANCELAR_COBRANCA, LIBERAR_RESERVAS, CANCELAR_ORCAMENTO, ENCERRAR_DIAGNOSTICO);
-            // depois do pagamento a execução cancelada já encerra o diagnóstico
-            case LIBERACAO, INICIO_EXECUCAO, EXECUCAO -> List.of(CANCELAR_EXECUCAO, ESTORNAR_PAGAMENTO, LIBERAR_RESERVAS, CANCELAR_ORCAMENTO);
-            case FIM -> List.of();
+            // a execução cancelada já encerra o diagnóstico
+            case LIBERACAO, INICIO_EXECUCAO, EXECUCAO -> List.of(CANCELAR_EXECUCAO, LIBERAR_RESERVAS, CANCELAR_ORCAMENTO);
+            case COBRANCA, PAGAMENTO, FIM -> List.of();
         };
     }
 

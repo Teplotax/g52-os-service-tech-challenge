@@ -12,9 +12,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // sem a transação do teste: no h2 o SKIP LOCKED pula a linha que a própria sessão travou ao gravar a saga
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -74,7 +73,7 @@ class PrazoIntegracaoTest extends SagaIntegracaoBase {
     }
 
     @Test
-    void aquisicaoEPagamentoTemPrazoProprio() throws Exception {
+    void aquisicaoTemPrazoProprio() throws Exception {
         abrir();
         avancarAte("OrcamentoAprovado");
         assertThat(saga().getPrazo()).isNull();
@@ -83,16 +82,39 @@ class PrazoIntegracaoTest extends SagaIntegracaoBase {
         assertThat(espera()).isEqualTo(Duration.ofDays(5));
         responder("ItensReservados", "{}");
         assertThat(saga().getPrazo()).isNull();
+    }
+
+    @Test
+    void pagamentoVencidoPedeOutraCobrancaSemCancelar() throws Exception {
+        abrir();
+        avancarAte("CobrancaCriada");
+        assertThat(espera()).isEqualTo(Duration.ofHours(24));
+        assertThat(comandos("CriarCobranca")).hasSize(1);
+
+        assertThat(sagaUseCase.vencerPrazos(saga().getPrazo(), 20)).isEqualTo(1);
+        assertThat(comandos("CriarCobranca")).hasSize(2);
+        assertThat(saga().getEstado()).isEqualTo(EstadoSaga.EM_ANDAMENTO);
+        assertThat(saga().getPrazo()).isNull();
+        statusDaOs("AGUARDANDO_PAGAMENTO");
 
         responder("CobrancaCriada", "{}");
         assertThat(espera()).isEqualTo(Duration.ofHours(24));
-        sagaUseCase.vencerPrazos(saga().getPrazo(), 20);
+        responder("PagamentoConfirmado", "{}");
+        statusDaOs("PAGA");
+    }
 
-        assertThat(saga().getMotivo()).isEqualTo("Prazo de pagamento vencido");
-        assertThat(comandos("CancelarCobranca")).hasSize(1);
-        mvc.perform(get("/ordensDeServico/" + osId + "/saga"))
-                .andExpect(jsonPath("$.compensacoesPendentes.length()").value(4))
-                .andExpect(jsonPath("$.prazo").exists());
+    @Test
+    void cobrancaQueFalhouETentadaDeNovo() throws Exception {
+        abrir();
+        avancarAte("ExecucaoFinalizada");
+        responder("CobrancaFalhou", "{\"motivo\":\"Mercado Pago indisponível\"}");
+        statusDaOs("FINALIZADA");
+        assertThat(espera()).isEqualTo(Duration.ofMinutes(10));
+
+        sagaUseCase.vencerPrazos(saga().getPrazo(), 20);
+        assertThat(comandos("CriarCobranca")).hasSize(2);
+        responder("CobrancaCriada", "{}");
+        statusDaOs("AGUARDANDO_PAGAMENTO");
     }
 
     @Test

@@ -71,7 +71,8 @@ abstract class SagaIntegracaoBase extends IntegracaoBase {
     // leva a saga até o passo informado pelo caminho feliz
     protected void avancarAte(String ultimaResposta) {
         for (String r : List.of("DiagnosticoIniciado", "DiagnosticoConcluido", "OrcamentoGerado", "OrcamentoAprovado",
-                "ItensReservados", "CobrancaCriada", "PagamentoConfirmado", "ExecucaoEnfileirada", "ExecucaoIniciada")) {
+                "ItensReservados", "ExecucaoEnfileirada", "ExecucaoIniciada", "ExecucaoFinalizada", "CobrancaCriada",
+                "PagamentoConfirmado")) {
             responder(r, "{}");
             if (r.equals(ultimaResposta)) return;
         }

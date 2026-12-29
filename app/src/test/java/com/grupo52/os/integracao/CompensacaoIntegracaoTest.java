@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CompensacaoIntegracaoTest extends SagaIntegracaoBase {
 
     private static final List<String> COMPENSACOES = List.of("EncerrarDiagnostico", "CancelarOrcamento",
-            "LiberarReservas", "CancelarCobranca", "EstornarPagamento", "CancelarExecucao");
+            "LiberarReservas", "CancelarExecucao");
 
     // compensações na ordem em que foram gravadas na outbox
     private List<OutboxDatabase> compensacoes() {
@@ -94,33 +94,24 @@ class CompensacaoIntegracaoTest extends SagaIntegracaoBase {
     }
 
     @Test
-    void cobrancaQueFalhouNaoECancelada() throws Exception {
-        abrir();
-        avancarAte("ItensReservados");
-        responder("CobrancaFalhou", "{}");
-        assertThat(saga().getMotivo()).isEqualTo("Falha ao criar a cobrança");
-        esperaCompensacao(0, "LiberarReservas", "execution");
-        assertThat(saga().getCompensacoesPendentes()).isEqualTo("LiberarReservas,CancelarOrcamento,EncerrarDiagnostico");
-    }
-
-    @Test
-    void pagamentoRecusadoDesfazOsQuatroPassos() throws Exception {
+    void pagamentoRecusadoNaoDesfazNadaEOClienteTentaDeNovo() throws Exception {
         abrir();
         avancarAte("CobrancaCriada");
         responder("PagamentoRecusado", "{\"motivo\":\"cc_rejected\"}");
-        esperaCompensacao(0, "CancelarCobranca", "billing");
-        // pagamento aprovado no meio da corrida: o billing estorna e responde PagamentoEstornado
-        responder("PagamentoEstornado", "{\"valor\":310.00}");
-        esperaCompensacao(1, "LiberarReservas", "execution");
-        responder("ReservasLiberadas", "{}");
-        responder("OrcamentoCancelado", "{}");
-        responder("DiagnosticoEncerrado", "{}");
-        statusDaOs("CANCELADA");
-        assertThat(saga().getEstado()).isEqualTo(EstadoSaga.COMPENSADA);
+        statusDaOs("AGUARDANDO_PAGAMENTO");
+        assertThat(saga().getEstado()).isEqualTo(EstadoSaga.EM_ANDAMENTO);
+        assertThat(compensacoes()).isEmpty();
+        mvc.perform(get("/ordensDeServico/" + osId + "/saga"))
+                .andExpect(jsonPath("$.passoAtual").value("PAGAMENTO"))
+                .andExpect(jsonPath("$.eventos[-1:].mensagem").value("PagamentoRecusado"));
+
+        responder("PagamentoConfirmado", "{}");
+        statusDaOs("PAGA");
+        assertThat(saga().getEstado()).isEqualTo(EstadoSaga.CONCLUIDA);
     }
 
     @Test
-    void equipeCancelaDepoisDoPagamentoEstornaEDevolve() throws Exception {
+    void equipeCancelaDuranteAExecucaoEDevolve() throws Exception {
         abrir();
         avancarAte("ExecucaoIniciada");
         statusDaOs("EM_EXECUCAO");
@@ -128,25 +119,27 @@ class CompensacaoIntegracaoTest extends SagaIntegracaoBase {
 
         esperaCompensacao(0, "CancelarExecucao", "execution");
         responder("ExecucaoCancelada", "{}");
-        esperaCompensacao(1, "EstornarPagamento", "billing");
-        responder("PagamentoEstornado", "{}");
-        esperaCompensacao(2, "LiberarReservas", "execution");
+        esperaCompensacao(1, "LiberarReservas", "execution");
         responder("ReservasLiberadas", "{}");
-        esperaCompensacao(3, "CancelarOrcamento", "billing");
+        esperaCompensacao(2, "CancelarOrcamento", "billing");
         responder("OrcamentoCancelado", "{}");
 
         statusDaOs("CANCELADA");
-        assertThat(compensacoes()).hasSize(4);
+        assertThat(compensacoes()).hasSize(3);
         mvc.perform(post("/ordensDeServico/" + osId + "/entregar")).andExpect(jsonPath("$.status").value("DEVOLVIDO"));
         assertThat(comandos("EmitirNotaFiscal")).isEmpty();
     }
 
     @Test
-    void osFinalizadaNaoPodeSerCancelada() throws Exception {
+    void servicoProntoNaoPodeSerCancelado() throws Exception {
         abrir();
-        avancarAte("ExecucaoIniciada");
-        responder("ExecucaoFinalizada", "{}");
+        avancarAte("ExecucaoFinalizada");
+        for (String r : List.of("CobrancaCriada", "PagamentoConfirmado")) {
+            mvc.perform(post("/ordensDeServico/" + osId + "/cancelar")).andExpect(status().isUnprocessableContent());
+            responder(r, "{}");
+        }
         mvc.perform(post("/ordensDeServico/" + osId + "/cancelar")).andExpect(status().isUnprocessableContent());
+        statusDaOs("PAGA");
         assertThat(compensacoes()).isEmpty();
     }
 }

@@ -24,10 +24,13 @@ class SagaCompensacaoTest {
         assertThat(noPasso(PassoSaga.DIAGNOSTICO).compensacoes()).containsExactly("EncerrarDiagnostico");
         assertThat(noPasso(PassoSaga.APROVACAO).compensacoes()).containsExactly("CancelarOrcamento", "EncerrarDiagnostico");
         assertThat(noPasso(PassoSaga.AQUISICAO).compensacoes()).first().isEqualTo("LiberarReservas");
-        assertThat(noPasso(PassoSaga.PAGAMENTO).compensacoes()).hasSize(4).first().isEqualTo("CancelarCobranca");
         assertThat(noPasso(PassoSaga.EXECUCAO).compensacoes())
-                .containsExactly("CancelarExecucao", "EstornarPagamento", "LiberarReservas", "CancelarOrcamento");
-        assertThat(noPasso(PassoSaga.FIM).compensacoes()).isEmpty();
+                .containsExactly("CancelarExecucao", "LiberarReservas", "CancelarOrcamento");
+        assertThat(noPasso(PassoSaga.EXECUCAO).servicoPronto()).isFalse();
+        for (PassoSaga p : List.of(PassoSaga.COBRANCA, PassoSaga.PAGAMENTO, PassoSaga.FIM)) {
+            assertThat(noPasso(p).compensacoes()).isEmpty();
+            assertThat(noPasso(p).servicoPronto()).isTrue();
+        }
     }
 
     @Test
@@ -52,11 +55,8 @@ class SagaCompensacaoTest {
     }
 
     @Test
-    void cancelarCobrancaAceitaEstorno() {
-        Saga s = noPasso(PassoSaga.PAGAMENTO);
-        s.compensar(List.of("CancelarCobranca"), "teste", agora);
-        assertThat(s.confirma("PagamentoEstornado")).isTrue();
-        assertThat(s.confirma("CobrancaCancelada")).isTrue();
+    void semCompensacaoPendente() {
+        Saga s = noPasso(PassoSaga.APROVACAO);
         s.compensar(List.of(), "vazia", agora);
         assertThat(s.compensacaoAtual()).isNull();
     }
