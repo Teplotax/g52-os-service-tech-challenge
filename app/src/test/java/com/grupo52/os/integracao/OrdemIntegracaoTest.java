@@ -1,6 +1,8 @@
 package com.grupo52.os.integracao;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.LocalDate;
@@ -10,6 +12,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class OrdemIntegracaoTest extends IntegracaoBase {
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private long abrir(String placa, String tag) throws Exception {
         MvcResult r = postJson("/ordensDeServico",
@@ -68,8 +73,11 @@ class OrdemIntegracaoTest extends IntegracaoBase {
     }
 
     @Test
-    void cancelaEDevolve() throws Exception {
+    void semSagaCancelaDiretoEDevolve() throws Exception {
         long id = abrir("ABC1A23", "A-1");
+        // OS sem saga; com saga o cancelamento passa pelas compensações (CompensacaoIntegracaoTest)
+        jdbc.update("delete from os.saga_evento");
+        jdbc.update("delete from os.saga");
 
         mvc.perform(post("/ordensDeServico/" + id + "/entregar")).andExpect(status().isUnprocessableContent());
         mvc.perform(post("/ordensDeServico/" + id + "/cancelar")).andExpect(status().isOk())
