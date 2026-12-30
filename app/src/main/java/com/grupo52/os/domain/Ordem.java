@@ -24,16 +24,17 @@ import static com.grupo52.os.domain.enums.Status.*;
 @NoArgsConstructor
 public class Ordem {
 
-    // tabela da fase 3 com o AGUARDANDO_PAGAMENTO da saga (docs/arquitetura/saga.md)
+    // tabela da fase 3 com o pagamento da saga (docs/arquitetura/saga.md)
     private static final Map<Status, Set<Status>> TRANSICOES = Map.ofEntries(
             Map.entry(RECEBIDA, Set.of(EM_DIAGNOSTICO, CANCELADA)),
             Map.entry(EM_DIAGNOSTICO, Set.of(AGUARDANDO_APROVACAO, CANCELADA)),
-            Map.entry(AGUARDANDO_APROVACAO, Set.of(AGUARDANDO_AQUISICAO, AGUARDANDO_PAGAMENTO, CANCELADA)),
-            Map.entry(AGUARDANDO_AQUISICAO, Set.of(AGUARDANDO_PAGAMENTO, CANCELADA)),
-            Map.entry(AGUARDANDO_PAGAMENTO, Set.of(APROVADA, CANCELADA)),
+            Map.entry(AGUARDANDO_APROVACAO, Set.of(AGUARDANDO_AQUISICAO, APROVADA, CANCELADA)),
+            Map.entry(AGUARDANDO_AQUISICAO, Set.of(APROVADA, CANCELADA)),
             Map.entry(APROVADA, Set.of(EM_EXECUCAO, CANCELADA)),
             Map.entry(EM_EXECUCAO, Set.of(FINALIZADA, CANCELADA)),
-            Map.entry(FINALIZADA, Set.of(ENTREGUE)),
+            Map.entry(FINALIZADA, Set.of(AGUARDANDO_PAGAMENTO)),
+            Map.entry(AGUARDANDO_PAGAMENTO, Set.of(PAGA)),
+            Map.entry(PAGA, Set.of(ENTREGUE)),
             Map.entry(ENTREGUE, Set.of()),
             Map.entry(CANCELADA, Set.of(DEVOLVIDO)),
             Map.entry(DEVOLVIDO, Set.of())
@@ -73,13 +74,27 @@ public class Ordem {
         registrar(novo);
     }
 
-    // finalizada vai para o cliente; cancelada devolve o veículo sem o serviço
+    // só muda se ainda não estiver lá; a saga usa para tolerar resposta que chega antes da anterior
+    public void mover(Status alvo) throws InvalidStatusChangeException {
+        if (status != alvo) alterarStatus(alvo);
+    }
+
+    // cópias dos valores do billing
+    public void registrarOrcamento(BigDecimal valor) {
+        valorOrcamento = valor;
+    }
+
+    public void registrarAprovacao(BigDecimal valor) {
+        valorAprovado = valor;
+    }
+
+    // paga vai para o cliente; cancelada devolve o veículo sem o serviço
     public void entregar() throws InvalidStatusChangeException, InvalidStatusException {
-        if (status != FINALIZADA && status != CANCELADA) {
+        if (status != PAGA && status != CANCELADA) {
             throw new InvalidStatusException(
-                    "Entrega não permitida para OS no status '" + status + "'. Status esperado: FINALIZADA ou CANCELADA");
+                    "Entrega não permitida para OS no status '" + status + "'. Status esperado: PAGA ou CANCELADA");
         }
-        alterarStatus(status == FINALIZADA ? ENTREGUE : DEVOLVIDO);
+        alterarStatus(status == PAGA ? ENTREGUE : DEVOLVIDO);
         tagChave = null;
     }
 
