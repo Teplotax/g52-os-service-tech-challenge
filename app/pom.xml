@@ -18,6 +18,7 @@
 		<jacoco.version>0.8.12</jacoco.version>
 		<awssdk.version>2.46.7</awssdk.version>
 		<newrelic.version>9.5.0</newrelic.version>
+		<cucumber.version>8.1.0</cucumber.version>
 		<jacoco.minimo>0.80</jacoco.minimo>
 		<argLine/>
 		<sonar.host.url>https://sonarcloud.io</sonar.host.url>
@@ -101,6 +102,29 @@
 		<dependency>
 			<groupId>com.h2database</groupId>
 			<artifactId>h2</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.cucumber</groupId>
+			<artifactId>cucumber-java</artifactId>
+			<version>${cucumber.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.cucumber</groupId>
+			<artifactId>cucumber-spring</artifactId>
+			<version>${cucumber.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.cucumber</groupId>
+			<artifactId>cucumber-junit-platform-engine</artifactId>
+			<version>${cucumber.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.junit.platform</groupId>
+			<artifactId>junit-platform-suite</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
