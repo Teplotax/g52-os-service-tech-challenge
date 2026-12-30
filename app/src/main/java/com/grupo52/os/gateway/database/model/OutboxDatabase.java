@@ -26,6 +26,8 @@ public class OutboxDatabase {
     private String destino;
     private String tipo;
     private String correlationId;
+    private String sagaId;
+    private String trace;
     private String corpo;
     private LocalDateTime criadoEm;
     private LocalDateTime proximaTentativa;
