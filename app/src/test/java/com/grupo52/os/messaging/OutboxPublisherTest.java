@@ -43,7 +43,7 @@ class OutboxPublisherTest {
 
     private static OutboxDatabase msg(String destino, String correlationId) {
         return OutboxDatabase.builder().id(UUID.randomUUID()).destino(destino).tipo("ClienteAtualizado")
-                .correlationId(correlationId).corpo("{}").criadoEm(AGORA_LOCAL).proximaTentativa(AGORA_LOCAL).build();
+                .correlationId(correlationId).sagaId(correlationId).trace(correlationId).corpo("{}").criadoEm(AGORA_LOCAL).proximaTentativa(AGORA_LOCAL).build();
     }
 
     @Test
@@ -58,6 +58,9 @@ class OutboxPublisherTest {
             SendMessageRequest r = req.build();
             assertThat(r.queueUrl()).isEqualTo("https://sqs/auth");
             assertThat(r.messageAttributes()).containsKey("type");
+            if (r.messageAttributes().containsKey("correlationId")) {
+                assertThat(r.messageAttributes()).containsKeys("sagaId", "newrelic");
+            }
             return SendMessageResponse.builder().build();
         });
 

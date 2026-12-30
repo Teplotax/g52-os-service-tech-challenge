@@ -46,6 +46,7 @@ O cancelamento de uma OS com saga em andamento responde 202: a saga desfaz os pa
 - Um agendador verifica a cada minuto as sagas com prazo vencido, com `SKIP LOCKED` para duas réplicas não tratarem a mesma saga. Aprovação e aquisição vencidas iniciam a compensação. Uma compensação sem confirmação no prazo deixa a saga em `FALHA_COMPENSACAO`; se a confirmação chegar depois (redrive da DLQ), a saga continua de onde parou.
 - Prazos em `SAGA_PRAZO_APROVACAO` (72h), `SAGA_PRAZO_AQUISICAO` (5d), `SAGA_PRAZO_PAGAMENTO` (24h), `SAGA_PRAZO_NOVA_COBRANCA` (10m) e `SAGA_PRAZO_COMPENSACAO` (30m). Em dev e hom o deploy usa 15 minutos para aprovação e aquisição e 10 para a compensação.
 - Mensagens enviadas e processadas há mais de 7 dias são apagadas todo dia às 3h30.
+- Cada mensagem leva os atributos `correlationId`, `sagaId` e `newrelic` (o trace, gravado na outbox), e os logs saem com `correlationId`, `sagaId` e `osId`. O `MonitorDlq` lê a cada minuto quantas mensagens há em cada DLQ e manda para o New Relic.
 - O envelope e o catálogo de mensagens estão em `mensagens.md`, na documentação de arquitetura.
 
 ## Estrutura
@@ -86,7 +87,7 @@ Com `destroy: true` no `.pipes.yml`, o mesmo fluxo remove os manifestos e depois
 
 | Testes | Linhas | Branches | Mínimo |
 |---|---|---|---|
-| 111 | 98,5% | 93,7% | 80% |
+| 117 | 98,6% | 92,8% | 80% |
 
 Medido com o JaCoCo em 29/12/2026. O número atual sai no resumo de cada execução do [CI](https://github.com/Teplotax/g52-os-service-tech-challenge/actions), com o relatório completo no artefato `jacoco`. Os badges são da última análise da `main`.
 
