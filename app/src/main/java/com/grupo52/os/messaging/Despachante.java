@@ -1,9 +1,9 @@
 package com.grupo52.os.messaging;
 
+import com.grupo52.os.observability.Rastreio;
 import com.grupo52.os.usecase.SagaUseCase;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -27,12 +27,9 @@ public class Despachante {
             log.error("mensagem sem messageId, type ou osId descartada: {}", corpo);
             return;
         }
-        if (r.correlationId() != null) MDC.put("correlationId", r.correlationId());
-        try {
-            saga.responder(r);
-        } finally {
-            MDC.remove("correlationId");
-        }
+        // quem limpa é o listener, para o log de erro ainda sair com os ids
+        Rastreio.marcar(r.correlationId(), r.sagaId(), r.osId());
+        saga.responder(r);
     }
 
     private static String texto(JsonNode raiz, String campo) {

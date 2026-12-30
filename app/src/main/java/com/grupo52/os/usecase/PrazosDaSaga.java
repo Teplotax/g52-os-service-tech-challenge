@@ -1,5 +1,7 @@
 package com.grupo52.os.usecase;
 
+import com.grupo52.os.observability.Rastreio;
+import com.newrelic.api.agent.Trace;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,7 +22,12 @@ public class PrazosDaSaga {
     private final Clock clock;
 
     @Scheduled(fixedDelayString = "${app.saga.intervalo-ms:60000}")
+    @Trace(dispatcher = true)
     public void verificar() {
-        saga.vencerPrazos(LocalDateTime.now(clock), LOTE);
+        try {
+            saga.vencerPrazos(LocalDateTime.now(clock), LOTE);
+        } finally {
+            Rastreio.limpar();
+        }
     }
 }

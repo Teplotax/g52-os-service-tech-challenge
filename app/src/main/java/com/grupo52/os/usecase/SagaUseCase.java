@@ -18,12 +18,16 @@ import com.grupo52.os.messaging.Destino;
 import com.grupo52.os.messaging.Outbox;
 import com.grupo52.os.messaging.Processadas;
 import com.grupo52.os.messaging.Resposta;
+import com.grupo52.os.observability.EventosNegocio;
+import com.grupo52.os.observability.EventosNegocio.Antes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -56,7 +60,7 @@ public class SagaUseCase {
         LocalDateTime agora = LocalDateTime.now(clock);
         Saga saga = Saga.iniciar(os.getId(), MDC.get("correlationId"), agora);
         enviar(saga, Destino.EXECUTION, IniciarDiagnostico.TIPO, IniciarDiagnostico.of(os), agora);
-        return sagaGateway.salvar(saga);
+        return salvar(saga, "Abertura", null);
     }
 
     public Saga buscar(Long osId) throws NotFoundGatewayException {
@@ -100,6 +104,7 @@ public class SagaUseCase {
             return;
         }
         LocalDateTime agora = LocalDateTime.now(clock);
+        Antes antes = Antes.de(saga);
         saga.registrar(TipoEventoSaga.RESPOSTA, r.type(), uuid(r.messageId()),
                 r.payload() == null ? null : json.writeValueAsString(r.payload()), agora);
         try {
@@ -109,7 +114,7 @@ public class SagaUseCase {
         } catch (GatewayException | ValidationException e) {
             throw new IllegalStateException("resposta " + r.type() + " não aplicada na OS " + os.getId(), e);
         }
-        sagaGateway.salvar(saga);
+        salvar(saga, r.type(), antes);
     }
 
     // passos 1 a 10 da tabela de docs/arquitetura/saga.md
@@ -190,8 +195,9 @@ public class SagaUseCase {
             throw new ConflictGatewayException("Uma compensação da ordem de serviço falhou e precisa de intervenção");
         }
         if (saga.getEstado() != EstadoSaga.EM_ANDAMENTO || saga.servicoPronto()) return false;
+        Antes antes = Antes.de(saga);
         compensar(saga, saga.compensacoes(), "Cancelada pela equipe", LocalDateTime.now(clock));
-        sagaGateway.salvar(saga);
+        salvar(saga, "Cancelamento", antes);
         return true;
     }
 
@@ -201,6 +207,7 @@ public class SagaUseCase {
     public int vencerPrazos(LocalDateTime agora, int lote) {
         List<Saga> vencidas = sagaGateway.vencidas(agora, lote);
         for (Saga saga : vencidas) {
+            Antes antes = Antes.de(saga);
             if (saga.getEstado() == EstadoSaga.COMPENSANDO) {
                 log.error("compensação {} da saga {} (OS {}) sem confirmação no prazo, saga em FALHA_COMPENSACAO",
                         saga.compensacaoAtual(), saga.getId(), saga.getOsId());
@@ -213,9 +220,21 @@ public class SagaUseCase {
                 log.warn("{} na saga {} (OS {}), iniciando a compensação", saga.motivoDoPrazo(), saga.getId(), saga.getOsId());
                 compensar(saga, saga.compensacoes(), saga.motivoDoPrazo(), agora);
             }
-            sagaGateway.salvar(saga);
+            salvar(saga, "PrazoVencido", antes);
         }
         return vencidas.size();
+    }
+
+    // o evento só sai se a transação gravou
+    private Saga salvar(Saga saga, String causa, Antes antes) {
+        Saga salva = sagaGateway.salvar(saga);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                EventosNegocio.sagaAvancou(saga, causa, antes);
+            }
+        });
+        return salva;
     }
 
     private void cobrar(Saga saga, Ordem os, LocalDateTime agora) {
