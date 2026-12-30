@@ -65,6 +65,7 @@ Fluxo de branches igual ao dos outros repositórios do grupo: `feature/**`, `dev
 |---|---|---|
 | `1 - [FEAT] Build & PR` | Push em `feature/**` | Testes, cobertura, SonarCloud e PR para `develop` |
 | `2 - [DEV] Build and Deploy` | Push em `develop` | Deploy em dev e PR para `release/vX.X.X` |
+| `3 - [HOM] CI` | Push em `release/*` | Testes e cobertura, check do PR para `main` |
 | `3 - [HOM] Deploy & Promote` | Merge do PR de `develop` em `release/*` | Deploy em hom e PR para `main` |
 | `5 - [PROD] Deploy` | Push em `main` | Deploy em prod |
 
@@ -77,6 +78,29 @@ O deploy (`deploy.yml`) roda nesta ordem:
 5. Manifestos no EKS, com rollout e um teste em `/os/info` pelo ALB.
 
 Com `destroy: true` no `.pipes.yml`, o mesmo fluxo remove os manifestos e depois a infraestrutura do serviço. O serviço precisa ser destruído antes do EKS, porque o Terraform consulta o cluster.
+
+## Testes e cobertura
+
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Teplotax_g52-os-service-tech-challenge&metric=alert_status)](https://sonarcloud.io/summary/overall?id=Teplotax_g52-os-service-tech-challenge)
+[![Cobertura](https://sonarcloud.io/api/project_badges/measure?project=Teplotax_g52-os-service-tech-challenge&metric=coverage)](https://sonarcloud.io/summary/overall?id=Teplotax_g52-os-service-tech-challenge)
+
+| Testes | Linhas | Branches | Mínimo |
+|---|---|---|---|
+| 111 | 98,5% | 93,7% | 80% |
+
+Medido com o JaCoCo em 29/12/2026. O número atual sai no resumo de cada execução do [CI](https://github.com/Teplotax/g52-os-service-tech-challenge/actions), com o relatório completo no artefato `jacoco`. Os badges são da última análise da `main`.
+
+### BDD
+
+O fluxo completo da OS está em [`ordem-de-servico.feature`](app/src/test/resources/bdd/ordem-de-servico.feature), com Cucumber em português:
+
+- caminho feliz, da abertura à entrega;
+- orçamento recusado;
+- falta de peça, com a compra confirmada e com a compra recusada;
+- cancelamento no meio do serviço, com a devolução do veículo;
+- pagamento recusado e tentado de novo.
+
+Os cenários usam a API e o orquestrador de verdade. Billing e Execution são simulados nas mensagens: o teste lê os comandos que a saga enviou e responde como eles. Rodam no `mvn verify`, e o relatório fica em `app/target/bdd.html` e no artefato `bdd` do CI.
 
 ## Configuração no GitHub
 
@@ -92,6 +116,8 @@ Com `destroy: true` no `.pipes.yml`, o mesmo fluxo remove os manifestos e depois
 cd app
 ./mvnw verify
 ```
+
+Só os cenários de BDD: `./mvnw test -Dtest=BddTest`.
 
 Os testes usam H2 em modo PostgreSQL com as mesmas migrations, sem Docker. O relatório de cobertura fica em `app/target/site/jacoco/index.html`.
 

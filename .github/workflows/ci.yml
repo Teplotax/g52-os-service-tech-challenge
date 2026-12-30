@@ -62,6 +62,14 @@ jobs:
           path: ${{ steps.pipes.outputs.app_dir }}/target/site/jacoco
           if-no-files-found: ignore
 
+      - name: Relatório do BDD
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bdd
+          path: ${{ steps.pipes.outputs.app_dir }}/target/bdd.html
+          if-no-files-found: ignore
+
       # o plano free do sonarcloud só analisa a main; nas outras branches o passo é pulado
       - name: SonarCloud
         env:
