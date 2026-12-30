@@ -72,13 +72,20 @@ data "aws_iam_policy_document" "sqs" {
       "sqs:GetQueueAttributes",
       "sqs:GetQueueUrl",
     ]
-    resources = [aws_sqs_queue.entrada.arn]
+    resources = ["arn:aws:sqs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${local.fila_entrada}"]
   }
 
   statement {
     sid       = "EnviaParaOutrosServicos"
     actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
     resources = [for nome in values(local.filas_destino) : "arn:aws:sqs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${nome}"]
+  }
+
+  # só a contagem de mensagens, para o alerta de dlq no new relic
+  statement {
+    sid       = "MedeAsDlqs"
+    actions   = ["sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
+    resources = [for nome in concat([local.fila_entrada], values(local.filas_destino)) : "arn:aws:sqs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${nome}-dlq"]
   }
 }
 

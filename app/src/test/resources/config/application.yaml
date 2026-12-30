@@ -9,3 +9,7 @@ app:
     enabled: false
   outbox:
     publicar: false
+  filas:
+    consumir: false
+  saga:
+    verificar-prazos: false
